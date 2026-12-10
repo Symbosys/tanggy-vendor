@@ -3,11 +3,11 @@ import { RootStackParamList } from '../types/types';
 
 export const deeplink: LinkingOptions<RootStackParamList> = {
   prefixes: [
-    'mintafresh-vendor://',
-    'mintafreshvendor://',
-    'https://vendor.mintafresh.com',
-    'https://mintafresh.com/vendor',
-    'https://mintafresh-vendor.com',
+    'tanggy-vendor://',
+    'tanggyvendor://',
+    'https://vendor.tanggy.in',
+    'https://tanggy.in/vendor',
+    'https://tanggy-vendor.com',
   ],
   config: {
     initialRouteName: 'BottomTab',
@@ -42,7 +42,7 @@ export const deeplink: LinkingOptions<RootStackParamList> = {
       MyDocuments: 'my-documents',
       MyShopDetails: 'my-shop-details',
       TestLocation: 'test-location',
-      WorkLocation: 'work-location',
+      // WorkLocation: 'work-location',
 
       Notification: 'notification',
       MyProducts: 'my-products',

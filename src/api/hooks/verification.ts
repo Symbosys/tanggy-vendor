@@ -9,6 +9,7 @@ export interface UpdateProfileRequest {
   ownerEmail?: string;
   ownerMobile?: string;
   vendorOwnerId?: string | number | null;
+  subscriptionId?: string | number | null;
   status?: string;
 }
 

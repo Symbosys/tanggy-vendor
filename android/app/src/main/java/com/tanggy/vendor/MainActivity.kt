@@ -1,4 +1,4 @@
-package com.mintafresh.vendor
+package com.tanggy.vendor
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

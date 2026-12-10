@@ -109,6 +109,8 @@ const MyShopDetails = ({ navigation }: AppNavigation) => {
                         >
                             <Icon name="arrow-back" size={24} color="#FFF" />
                         </TouchableOpacity>
+                        <Text style={styles.headerTitle}>Shop Details</Text>
+                        <View style={{ width: 44 }} />
                     </View>
 
                     {/* Shop Title Block */}
@@ -377,6 +379,17 @@ const styles = StyleSheet.create({
         right: 0,
         paddingHorizontal: 20,
         zIndex: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    headerTitle: {
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#FFFFFF',
+        textShadowColor: 'rgba(0,0,0,0.3)',
+        textShadowOffset: { width: 0, height: 1 },
+        textShadowRadius: 3,
     },
     backButton: {
         width: 44,
@@ -390,7 +403,7 @@ const styles = StyleSheet.create({
     },
     titleBlock: {
         position: 'absolute',
-        bottom: 24,
+        bottom: 52,
         left: 20,
         right: 20,
     },

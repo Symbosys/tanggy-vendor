@@ -558,16 +558,36 @@ const MyOrdersScreen = ({ navigation }: AppNavigation) => {
 
         {/* Filter Modal */}
         <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalSheet}>
-              <TouchableOpacity style={styles.dragHandleContainer}>
+          <TouchableOpacity
+            style={styles.modalOverlay}
+            activeOpacity={1}
+            onPress={() => setModalVisible(false)}
+          >
+            <TouchableOpacity
+              style={styles.modalSheet}
+              activeOpacity={1}
+              onPress={() => {}}
+            >
+              <TouchableOpacity
+                style={styles.dragHandleContainer}
+                onPress={() => setModalVisible(false)}
+              >
                 <View style={styles.dragHandle} />
               </TouchableOpacity>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Filters</Text>
-                <TouchableOpacity onPress={handleClearAll}>
-                  <Text style={styles.clearButton}>Clear All</Text>
-                </TouchableOpacity>
+                <View style={styles.modalHeaderActions}>
+                  <TouchableOpacity onPress={handleClearAll}>
+                    <Text style={styles.clearButton}>Clear All</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setModalVisible(false)}
+                    style={styles.modalCloseButton}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <MaterialIcons name="close" size={22} color={COLORS.textPrimary} />
+                  </TouchableOpacity>
+                </View>
               </View>
               <View style={styles.modalContent}>
                 {/* Date Range - Horizontally Scrollable */}
@@ -629,8 +649,8 @@ const MyOrdersScreen = ({ navigation }: AppNavigation) => {
                   <Text style={styles.applyButtonText}>Apply Filters</Text>
                 </TouchableOpacity>
               </View>
-            </View>
-          </View>
+            </TouchableOpacity>
+          </TouchableOpacity>
         </Modal>
 
         {/* Date Pickers */}
@@ -1058,6 +1078,19 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     color: COLORS.textPrimary,
+  },
+  modalHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  modalCloseButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearButton: {
     fontSize: 14,

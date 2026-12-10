@@ -78,9 +78,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.mintafresh.vendor"
+    namespace "com.tanggy.vendor"
     defaultConfig {
-        applicationId "com.mintafresh.vendor"
+        applicationId "com.tanggy.vendor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

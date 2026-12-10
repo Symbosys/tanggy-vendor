@@ -80,8 +80,12 @@ const LoginScreen = ({ navigation }: { navigation: NavigationProp<RootStackParam
           mobile: phoneNumber,
         });
         if (res.data.success) {
-          ToastAndroid.show(res.data.message, ToastAndroid.SHORT);
-          navigation.navigate('Otp', { mobile: phoneNumber });
+          const serverOtp = res.data?.data?.otp;
+          ToastAndroid.show(
+            serverOtp ? `Your OTP is ${serverOtp}` : res.data.message,
+            ToastAndroid.SHORT,
+          );
+          navigation.navigate('Otp', { mobile: phoneNumber, otp: serverOtp });
         }
       } else {
         ToastAndroid.show(
@@ -110,7 +114,12 @@ const LoginScreen = ({ navigation }: { navigation: NavigationProp<RootStackParam
         </View>
 
         {/* Bottom section starts right after */}
-        <View style={styles.bottomSection}>
+        <View
+          style={[
+            styles.bottomSection,
+            { paddingBottom: insets.bottom + 40 },
+          ]}
+        >
           <TouchableOpacity style={styles.primaryButton} onPress={handleOpenModal}>
             <Text style={styles.primaryButtonText}>Log in with phone number</Text>
           </TouchableOpacity>
@@ -217,7 +226,12 @@ const LoginScreen = ({ navigation }: { navigation: NavigationProp<RootStackParam
                       </View>
                     </View>
 
-                    <View style={styles.modalFooter}>
+                    <View
+                      style={[
+                        styles.modalFooter,
+                        { paddingBottom: insets.bottom + 20 },
+                      ]}
+                    >
                       <TouchableOpacity
                         style={[
                           styles.continueButton,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     KeyboardAvoidingView,
     Platform,
@@ -21,6 +21,7 @@ const UpdateBankAccountScreen = ({ navigation }: AppNavigation) => {
     const { vendorId } = useAuth();
     const route = useRoute<any>();
     const { bankId, bankDetails } = route.params || {};
+    const scrollViewRef = useRef<ScrollView>(null);
 
     const updateBankMutation = useUpdateBankAccount();
 
@@ -84,10 +85,14 @@ const UpdateBankAccountScreen = ({ navigation }: AppNavigation) => {
             </View>
 
             <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={{ flex: 1 }}
             >
-                <ScrollView contentContainerStyle={styles.scrollContent}>
+                <ScrollView
+                    ref={scrollViewRef}
+                    contentContainerStyle={styles.scrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
 
                     <View style={styles.formContainer}>
                         <View style={styles.inputGroup}>
@@ -135,6 +140,11 @@ const UpdateBankAccountScreen = ({ navigation }: AppNavigation) => {
                                 style={styles.input}
                                 value={form.branch}
                                 onChangeText={(t) => handleChange('branch', t)}
+                                onFocus={() => {
+                                    setTimeout(() => {
+                                        scrollViewRef.current?.scrollToEnd({ animated: true });
+                                    }, 150);
+                                }}
                             />
                         </View>
 

@@ -1,11 +1,14 @@
 import { AxiosError } from 'axios';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Linking,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  ToastAndroid,
   TouchableOpacity,
   View,
   StatusBar,
@@ -41,21 +44,27 @@ const UI_COLORS = {
 const OutletStatus = ({ navigation }: AppNavigation) => {
   const { vendorId, setAuthStatus, logout } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [vendorDetails, setVendorDetails] = useState<Vendor | null>(null);
   const [loading, setLoading] = useState(true);
 
   // 🔄 Fetch vendor details
-  const fetchVendorDetailsById = async () => {
+  const fetchVendorDetailsById = async (showFullScreenLoader = true) => {
     try {
-      setLoading(true);
+      if (showFullScreenLoader) {
+        setLoading(true);
+      }
       const response = await getVendorById(vendorId || '');
       console.log("Vendor Details", JSON.stringify(response, null, 2))
       setVendorDetails(response);
+      return response;
     } catch (error) {
       ErrorMessage(error as AxiosError | Error);
       console.error('Error fetching vendor details:', error);
     } finally {
-      setTimeout(() => setLoading(false), 500);
+      if (showFullScreenLoader) {
+        setTimeout(() => setLoading(false), 500);
+      }
     }
   };
 
@@ -67,13 +76,35 @@ const OutletStatus = ({ navigation }: AppNavigation) => {
   // Pull to refresh
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchVendorDetailsById();
+    await fetchVendorDetailsById(false);
     setRefreshing(false);
   }, []);
+
+  // Manual refresh button handler
+  const handleRefreshStatus = async () => {
+    if (isRefreshingStatus) return;
+    try {
+      setIsRefreshingStatus(true);
+      const updated = await fetchVendorDetailsById(false);
+      if (updated?.status === 'PENDING') {
+        if (Platform.OS === 'android') {
+          ToastAndroid.show('Profile is still under review', ToastAndroid.SHORT);
+        }
+      }
+    } finally {
+      setIsRefreshingStatus(false);
+    }
+  };
 
   // 🧠 Navigation logic
   useEffect(() => {
     if (!vendorDetails) return;
+
+    if (vendorDetails.isApproved) {
+      setAuthStatus(true);
+      navigation.reset({ index: 0, routes: [{ name: 'BottomTab' }] });
+      return;
+    }
 
     switch (vendorDetails.status) {
       case "NEW":
@@ -109,7 +140,7 @@ const OutletStatus = ({ navigation }: AppNavigation) => {
       default:
         break;
     }
-  }, [vendorDetails?.status]);
+  }, [vendorDetails?.status, vendorDetails?.isApproved]);
 
   // Handle contact support
   const handleContactSupport = async () => {
@@ -175,9 +206,21 @@ const OutletStatus = ({ navigation }: AppNavigation) => {
         </ScrollView>
 
         <View style={styles.footer}>
-          {/* <TouchableOpacity style={styles.primaryBtn} onPress={() => navigation.goBack()}>
-            <Text style={styles.primaryBtnText}>Back to Home</Text>
-          </TouchableOpacity> */}
+          <TouchableOpacity
+            style={[styles.primaryBtn, isRefreshingStatus && { opacity: 0.85 }]}
+            onPress={handleRefreshStatus}
+            disabled={isRefreshingStatus}
+            activeOpacity={0.8}
+          >
+            {isRefreshingStatus ? (
+              <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+            ) : (
+              <Icon name="refresh" size={22} color="#FFFFFF" style={{ marginRight: 8 }} />
+            )}
+            <Text style={styles.primaryBtnText}>
+              {isRefreshingStatus ? 'Checking Status...' : 'Refresh Status'}
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
     );

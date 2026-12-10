@@ -3,9 +3,9 @@ import { NavigationProp} from '@react-navigation/native';
 export type RootStackParamList = {
   Splash: undefined;
   Outlet: undefined;
-  Otp: { mobile: string };
+  Otp: { mobile: string; otp?: string };
   Login: undefined;
-  Documents: undefined;
+  Documents: { step?: 'aadhaar' | 'pan' | 'fssai'; fromAgreement?: boolean } | undefined;
   UpdateProfile: undefined;
   ShopDetails: undefined;
 
@@ -55,7 +55,7 @@ export type RootStackParamList = {
   // Business Details
   MyShopDetails: undefined;
   MyDocuments: undefined;
-  WorkLocation: undefined;
+  // WorkLocation: undefined;
 };
 
 export type AppNavigation = {

@@ -1,7 +1,10 @@
 import { AxiosError } from 'axios';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
+  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   FlatList,
@@ -14,15 +17,31 @@ import {
   View,
   StatusBar
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import LinearGradient from 'react-native-linear-gradient';
+import Video, { VideoRef, ResizeMode, ViewType } from 'react-native-video';
+import { useIsFocused } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import { useVendorById } from '../../hooks/useVendorQueries';
-import { useUpdateProfileMutation } from '../../api/hooks/verification';
+import {
+  useUpdateProfileMutation,
+  UpdateProfileRequest,
+} from '../../api/hooks/verification';
+import { useSubscriptionPlans } from '../../api/hooks/subscription.hook';
+import { SubscriptionPlan } from '../../types/subscription.types';
 import useAlertStore from '../../store/useAlertStore';
 import { COLORS } from '../../theme/color';
 import { AppNavigation } from '../../types/types';
 import api from '../../api/api';
+
+const pdVideo = require('../../assets/video/pd.mp4');
+const videoStudioBg = require('../../assets/image/video_studio_bg.jpg');
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const VIDEO_HEIGHT = Math.round((SCREEN_WIDTH - 60) * 0.58);
+
+type FormFieldKey = 'ownerName' | 'companyName' | 'email';
 
 interface VendorOwnerItem {
   id: string | number;
@@ -35,10 +54,210 @@ interface VendorOwnerItem {
 }
 
 const UpdateProfile = ({ navigation }: AppNavigation) => {
+  const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { vendorId } = useAuth();
   const { data: vendor, isLoading: isFetching } = useVendorById();
   const { mutateAsync, isPending: isUpdating } = useUpdateProfileMutation(vendorId!);
+  const { data: subscriptionPlans, isLoading: isPlansLoading } = useSubscriptionPlans();
   const showAlert = useAlertStore((state) => state.showAlert);
+
+  // Keyboard & Scroll handling to keep focused text fields just above the keypad
+  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollYRef = useRef<number>(0);
+  const scrollViewHeightRef = useRef<number>(0);
+  const restScrollViewHeightRef = useRef<number>(0);
+  const formSectionYRef = useRef<number>(0);
+  const inputLayoutsRef = useRef<Record<FormFieldKey, { y: number; height: number }>>({
+    ownerName: { y: 0, height: 0 },
+    companyName: { y: 0, height: 0 },
+    email: { y: 0, height: 0 },
+  });
+  const focusedFieldRef = useRef<FormFieldKey | null>(null);
+  const isKeyboardOpenRef = useRef<boolean>(Keyboard.isVisible());
+  const keyboardHeightRef = useRef<number>(
+    Keyboard.isVisible() ? Keyboard.metrics()?.height ?? 0 : 0,
+  );
+  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const verifyScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
+
+  // Video State
+  const videoRef = useRef<VideoRef>(null);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isVideoBuffering, setIsVideoBuffering] = useState<boolean>(true);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(205); // Default 03:25
+
+  // Format MM:SS with leading zero for minutes (e.g. 03:25)
+  const formatTime = (secs: number) => {
+    const totalSecs = Math.max(0, Math.floor(secs));
+    const mins = Math.floor(totalSecs / 60);
+    const remSecs = totalSecs % 60;
+    return `${mins < 10 ? '0' : ''}${mins}:${remSecs < 10 ? '0' : ''}${remSecs}`;
+  };
+
+  // Format M:SS for current playback position (e.g. 0:00)
+  const formatDisplayTime = (secs: number) => {
+    const totalSecs = Math.max(0, Math.floor(secs));
+    const mins = Math.floor(totalSecs / 60);
+    const remSecs = totalSecs % 60;
+    return `${mins}:${remSecs < 10 ? '0' : ''}${remSecs}`;
+  };
+
+  const getEffectiveKeyboardHeight = useCallback(
+    (rawHeight?: number) => {
+      const windowHeight = Dimensions.get('window').height;
+      const fallbackHeight = Math.max(300, Math.round(windowHeight * 0.4));
+      const candidate = rawHeight ?? keyboardHeightRef.current;
+      const normalized =
+        typeof candidate === 'number' && candidate > 120
+          ? candidate
+          : fallbackHeight;
+      if (Platform.OS === 'ios') {
+        return Math.max(0, normalized - insets.bottom);
+      }
+      return normalized;
+    },
+    [insets.bottom],
+  );
+
+  const performScrollToField = useCallback(
+    (field: FormFieldKey | null, kbHeightOverride?: number) => {
+      if (!field || isModalVisibleRef.current) return;
+
+      const fieldLayout = inputLayoutsRef.current[field];
+      if (!fieldLayout || fieldLayout.height <= 0) return;
+
+      const currentSvHeight = scrollViewHeightRef.current;
+      if (currentSvHeight <= 0) return;
+
+      const restSvHeight = Math.max(
+        restScrollViewHeightRef.current,
+        currentSvHeight,
+      );
+      const kbOpen =
+        isKeyboardOpenRef.current || kbHeightOverride !== undefined;
+      const effectiveKbHeight = kbOpen
+        ? getEffectiveKeyboardHeight(kbHeightOverride)
+        : 0;
+
+      const visibleSvHeight = kbOpen
+        ? Math.min(
+            currentSvHeight,
+            Math.max(180, restSvHeight - effectiveKbHeight),
+          )
+        : currentSvHeight;
+
+      const fieldTop = formSectionYRef.current + fieldLayout.y;
+      const fieldBottom = fieldTop + fieldLayout.height;
+      const currentScrollY = scrollYRef.current;
+
+      const TOP_MARGIN = 16;
+      const KEYPAD_GAP = 28;
+      const desiredBottomInViewport = Math.max(
+        fieldLayout.height + TOP_MARGIN,
+        visibleSvHeight - KEYPAD_GAP,
+      );
+
+      const visualTop = fieldTop - currentScrollY;
+      const visualBottom = fieldBottom - currentScrollY;
+
+      let nextScrollY: number | null = null;
+      if (visualBottom > desiredBottomInViewport) {
+        nextScrollY = Math.max(0, fieldBottom - desiredBottomInViewport);
+      } else if (visualTop < TOP_MARGIN) {
+        nextScrollY = Math.max(0, fieldTop - TOP_MARGIN);
+      }
+
+      if (nextScrollY !== null && Math.abs(nextScrollY - currentScrollY) > 2) {
+        scrollViewRef.current?.scrollTo({ y: nextScrollY, animated: true });
+      }
+    },
+    [getEffectiveKeyboardHeight],
+  );
+
+  const scrollToField = useCallback(
+    (field: FormFieldKey | null, kbHeightOverride?: number) => {
+      if (!field || isModalVisibleRef.current) return;
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current);
+      }
+      if (verifyScrollTimeoutRef.current) {
+        clearTimeout(verifyScrollTimeoutRef.current);
+      }
+
+      scrollTimeoutRef.current = setTimeout(() => {
+        performScrollToField(field, kbHeightOverride);
+      }, 60);
+
+      verifyScrollTimeoutRef.current = setTimeout(() => {
+        if (focusedFieldRef.current === field) {
+          performScrollToField(field, kbHeightOverride);
+        }
+      }, 340);
+    },
+    [performScrollToField],
+  );
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      if (isModalVisibleRef.current) return;
+      isKeyboardOpenRef.current = true;
+      const height = getEffectiveKeyboardHeight(event.endCoordinates?.height);
+      keyboardHeightRef.current = height;
+      setKeyboardHeight(height);
+      if (focusedFieldRef.current) {
+        scrollToField(focusedFieldRef.current, height);
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      isKeyboardOpenRef.current = false;
+      keyboardHeightRef.current = 0;
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current);
+      }
+      if (verifyScrollTimeoutRef.current) {
+        clearTimeout(verifyScrollTimeoutRef.current);
+      }
+    };
+  }, [getEffectiveKeyboardHeight, scrollToField]);
+
+  const activateFieldScroll = (field: FormFieldKey) => {
+    if (isLocked) return;
+    focusedFieldRef.current = field;
+    if (!isKeyboardOpenRef.current && Keyboard.isVisible()) {
+      const height = getEffectiveKeyboardHeight(Keyboard.metrics()?.height);
+      isKeyboardOpenRef.current = true;
+      keyboardHeightRef.current = height;
+      setKeyboardHeight(height);
+    }
+    if (isKeyboardOpenRef.current) {
+      scrollToField(field);
+    }
+  };
+
+  const handleInputPressIn = (field: FormFieldKey) => {
+    if (isLocked) return;
+    focusedFieldRef.current = field;
+  };
+
+  const handleInputFocus = (field: FormFieldKey) => {
+    activateFieldScroll(field);
+  };
 
   const [formData, setFormData] = useState({
     ownerName: '',
@@ -47,9 +266,13 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
   });
 
   const [selectedVendorOwner, setSelectedVendorOwner] = useState<VendorOwnerItem | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [initialPlanId, setInitialPlanId] = useState<string | null>(null);
 
   // Vendor Owner Modal states
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
+  const isModalVisibleRef = useRef<boolean>(false);
+  isModalVisibleRef.current = isModalVisible;
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [vendorOwnersList, setVendorOwnersList] = useState<VendorOwnerItem[]>([]);
   const [isSearchingOwners, setIsSearchingOwners] = useState<boolean>(false);
@@ -70,11 +293,42 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
           fssaiLicenceNumber: vendor.vendorOwner.fssaiLicenceNumber,
         });
       }
+
+      // Check for previously chosen or active subscription plan
+      const existingPlanId = vendor.vendorSubscriptions?.[0]?.subscriptionId
+        ? String(vendor.vendorSubscriptions[0].subscriptionId)
+        : null;
+
+      if (existingPlanId) {
+        setSelectedPlanId(existingPlanId);
+        setInitialPlanId(existingPlanId);
+      }
     }
   }, [vendor]);
 
+  // Default to first available plan if none selected yet and vendor is onboarding
+  useEffect(() => {
+    if (!selectedPlanId && subscriptionPlans && subscriptionPlans.length > 0) {
+      const defaultPlan = String(subscriptionPlans[0].id);
+      setSelectedPlanId(defaultPlan);
+    }
+  }, [subscriptionPlans, selectedPlanId]);
+
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Plan Selection Handler
+  const handleSelectPlan = (planId: string) => {
+    if (isLocked) {
+      showAlert(
+        'Subscription Locked',
+        'Subscription plan cannot be changed once your account has been verified. Please contact support.',
+        'info',
+      );
+      return;
+    }
+    setSelectedPlanId(planId);
   };
 
   // Fetch / search vendor owners from server
@@ -109,23 +363,49 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
 
   const handleUpdate = async () => {
     if (!formData.ownerName || !formData.companyName || !formData.email) {
-      showAlert("Missing Fields", "Please fill in all required details.", "error");
+      showAlert('Missing Fields', 'Please fill in all required details.', 'error');
+      return;
+    }
+
+    if (!selectedPlanId) {
+      showAlert(
+        'Subscription Required',
+        'Please select a subscription plan to continue.',
+        'error',
+      );
       return;
     }
 
     try {
-      const payload: any = {
+      const payload: UpdateProfileRequest = {
         ...formData,
         vendorOwnerId: selectedVendorOwner ? selectedVendorOwner.id : null,
+        subscriptionId: selectedPlanId,
       };
-      if (vendor?.status === 'NEW') {
-        payload.status = "DOCUMENTS_NOT_VERIFIED";
+
+      if (
+        vendor?.status === 'NEW' ||
+        vendor?.status === 'PROFILE_COMPLETION_NOT_FILLED'
+      ) {
+        payload.status = 'DOCUMENTS_NOT_VERIFIED';
       }
 
       await mutateAsync(payload);
-      showAlert("Success", "Profile updated successfully!", "success", "Outlet");
+      setInitialPlanId(selectedPlanId);
+      showAlert(
+        'Success',
+        'Profile and subscription preferences saved successfully!',
+        'success',
+        'Outlet',
+      );
     } catch (error) {
-      showAlert("Error", error instanceof AxiosError ? error.response?.data.message : "Failed to update profile.", "error");
+      showAlert(
+        'Error',
+        error instanceof AxiosError
+          ? error.response?.data?.message
+          : 'Failed to update profile.',
+        'error',
+      );
     }
   };
 
@@ -133,13 +413,10 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
     formData.ownerName !== (vendor.ownerName || '') ||
     formData.companyName !== (vendor.companyName || '') ||
     formData.email !== (vendor.email || '') ||
-    (selectedVendorOwner?.id || null) !== (vendor.vendorOwner?.id || null)
+    (selectedVendorOwner?.id || null) !== (vendor.vendorOwner?.id || null) ||
+    selectedPlanId !== initialPlanId
   ) : false;
 
-  const getInitials = () => {
-    const name = formData.companyName || formData.ownerName || "V";
-    return name.slice(0, 2).toUpperCase();
-  };
 
   if (isFetching) {
     return (
@@ -155,7 +432,7 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
         <View style={styles.headerBar}>
@@ -167,16 +444,195 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          ref={scrollViewRef}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom:
+                Math.max(
+                  keyboardHeight > 0
+                    ? keyboardHeight + (Platform.OS === 'ios' ? 12 : 24)
+                    : 36,
+                  (isKeyboardOpenRef.current ? keyboardHeightRef.current : 0) +
+                    (Platform.OS === 'ios' ? 12 : 24),
+                ) + 40,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onLayout={e => {
+            const h = e.nativeEvent.layout.height;
+            scrollViewHeightRef.current = h;
+            if (!isKeyboardOpenRef.current) {
+              restScrollViewHeightRef.current = h;
+            }
+          }}
+          onScroll={e => {
+            scrollYRef.current = e.nativeEvent.contentOffset.y;
+          }}
+          onScrollBeginDrag={() => {
+            focusedFieldRef.current = null;
+          }}
+          scrollEventThrottle={16}
         >
-          {/* Avatar Section */}
-          <View style={styles.profileSection}>
-            <View style={styles.avatarContainer}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{getInitials()}</Text>
+          {/* PROFILE SETUP GUIDE WITH EMBEDDED VIDEO */}
+          <View style={styles.guideCard}>
+            <View style={styles.guideHeaderRow}>
+              <View style={styles.guideHeaderLeft}>
+                <View style={styles.guideIconWrapper}>
+                  <Icon name="smart-display" size={28} color="#7C3AED" />
+                </View>
+                <View style={styles.guideHeaderTextContainer}>
+                  <Text style={styles.guideTitle}>Profile Setup Guide</Text>
+                  <Text style={styles.guideSubtitle}>
+                    Watch this short video to learn how to fill and update your business details.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.durationBadge}>
+                <Icon name="access-time" size={13} color="#7C3AED" />
+                <Text style={styles.durationText}>
+                  {formatTime(duration || 205)}
+                </Text>
               </View>
             </View>
+
+            {/* Video Container (Compact Height with Full Video Height Display) */}
+            <View style={styles.videoCard}>
+              <Image
+                source={videoStudioBg}
+                style={styles.videoBgImage}
+                resizeMode="cover"
+                blurRadius={2}
+              />
+              <View style={styles.videoBgTint} pointerEvents="none" />
+              <View style={styles.videoFrameWrapper}>
+                <Video
+                  ref={videoRef}
+                  source={pdVideo}
+                  style={styles.videoPlayer}
+                  shutterColor="transparent"
+                  viewType={ViewType.TEXTURE}
+                  resizeMode={ResizeMode.COVER}
+                  repeat={true}
+                  paused={isPaused || !isFocused}
+                  muted={isMuted}
+                  onLoad={({ duration: d }) => {
+                    setIsVideoBuffering(false);
+                    if (d && d > 0) setDuration(d);
+                  }}
+                  onReadyForDisplay={() => setIsVideoBuffering(false)}
+                  onProgress={({ currentTime: t }) => {
+                    setCurrentTime(t);
+                    if (t > 0) setIsVideoBuffering(false);
+                  }}
+                  onBuffer={({ isBuffering }) => setIsVideoBuffering(isBuffering)}
+                  onError={err => {
+                    setIsVideoBuffering(false);
+                    console.log('pd.mp4 video playback error:', err);
+                  }}
+                />
+                <LinearGradient
+                  colors={[
+                    'rgba(38, 29, 68, 0.92)',
+                    'rgba(38, 29, 68, 0.35)',
+                    'rgba(38, 29, 68, 0)',
+                  ]}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.videoEdgeFeatherLeft}
+                  pointerEvents="none"
+                />
+                <LinearGradient
+                  colors={[
+                    'rgba(38, 29, 68, 0)',
+                    'rgba(38, 29, 68, 0.35)',
+                    'rgba(38, 29, 68, 0.92)',
+                  ]}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.videoEdgeFeatherRight}
+                  pointerEvents="none"
+                />
+              </View>
+
+              {/* Touch Overlay for Play / Pause */}
+              <TouchableOpacity
+                style={styles.videoTouchOverlay}
+                activeOpacity={1}
+                onPress={() => setIsPaused(prev => !prev)}
+              >
+                {isPaused && (
+                  <View style={styles.playButtonCircle}>
+                    <Icon
+                      name="play-arrow"
+                      size={30}
+                      color="#FFFFFF"
+                      style={{ marginLeft: 3 }}
+                    />
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {/* Bottom Video Controls Overlay */}
+              <View style={styles.videoBottomControls}>
+                <Text style={styles.videoTimeText}>
+                  {formatDisplayTime(currentTime)} / {formatTime(duration || 205)}
+                </Text>
+
+                <View style={styles.scrubTrack}>
+                  <View
+                    style={[
+                      styles.scrubFilled,
+                      {
+                        width: `${
+                          duration > 0
+                            ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+                            : 0
+                        }%`,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.scrubThumb,
+                      {
+                        left: `${
+                          duration > 0
+                            ? Math.min(94, Math.max(0, (currentTime / duration) * 100))
+                            : 0
+                        }%`,
+                      },
+                    ]}
+                  />
+                </View>
+
+                {/* Volume Button */}
+                <TouchableOpacity
+                  onPress={() => setIsMuted(prev => !prev)}
+                  style={styles.controlIconBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Icon
+                    name={isMuted ? 'volume-off' : 'volume-up'}
+                    size={16}
+                    color="#FFFFFF"
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {/* Buffering Indicator */}
+              {isVideoBuffering && (
+                <View style={styles.bufferingOverlay}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                </View>
+              )}
+            </View>
+          </View>
+
+          {/* Profile Header */}
+          <View style={styles.profileSection}>
             <Text style={styles.profileName}>{formData.companyName || 'Business Name'}</Text>
             <View style={[styles.roleBadge, isLocked ? styles.roleBadgeVerified : styles.roleBadgePending]}>
               <Icon
@@ -204,8 +660,21 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
           )}
 
           {/* Form Fields */}
-          <View style={styles.formContainer}>
-            <View style={styles.inputGroup}>
+          <View
+            style={styles.formContainer}
+            onLayout={e => {
+              formSectionYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <View
+              style={styles.inputGroup}
+              onLayout={e => {
+                inputLayoutsRef.current.ownerName = {
+                  y: e.nativeEvent.layout.y,
+                  height: e.nativeEvent.layout.height,
+                };
+              }}
+            >
               <Text style={styles.label}>Owner Name *</Text>
               <TextInput
                 style={[styles.input, isLocked && styles.disabledInput]}
@@ -214,10 +683,20 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                 placeholder="Enter owner name"
                 placeholderTextColor="#9CA3AF"
                 editable={!isLocked}
+                onPressIn={() => handleInputPressIn('ownerName')}
+                onFocus={() => handleInputFocus('ownerName')}
               />
             </View>
 
-            <View style={styles.inputGroup}>
+            <View
+              style={styles.inputGroup}
+              onLayout={e => {
+                inputLayoutsRef.current.companyName = {
+                  y: e.nativeEvent.layout.y,
+                  height: e.nativeEvent.layout.height,
+                };
+              }}
+            >
               <Text style={styles.label}>Company Name *</Text>
               <TextInput
                 style={[styles.input, isLocked && styles.disabledInput]}
@@ -226,10 +705,20 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                 placeholder="Enter company name"
                 placeholderTextColor="#9CA3AF"
                 editable={!isLocked}
+                onPressIn={() => handleInputPressIn('companyName')}
+                onFocus={() => handleInputFocus('companyName')}
               />
             </View>
 
-            <View style={styles.inputGroup}>
+            <View
+              style={styles.inputGroup}
+              onLayout={e => {
+                inputLayoutsRef.current.email = {
+                  y: e.nativeEvent.layout.y,
+                  height: e.nativeEvent.layout.height,
+                };
+              }}
+            >
               <Text style={styles.label}>Shop Email Address *</Text>
               <TextInput
                 style={[styles.input, isLocked && styles.disabledInput]}
@@ -240,6 +729,8 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 editable={!isLocked}
+                onPressIn={() => handleInputPressIn('email')}
+                onFocus={() => handleInputFocus('email')}
               />
             </View>
 
@@ -291,29 +782,226 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                 )}
               </TouchableOpacity>
             </View>
+
+            {/* SUBSCRIPTION PLAN SELECTION SECTION */}
+            <View style={styles.subscriptionSection}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleRow}>
+                  <View
+                    style={[
+                      styles.sectionIconBadge,
+                      isLocked && styles.sectionIconBadgeLocked,
+                    ]}
+                  >
+                    <Icon
+                      name={isLocked ? 'lock' : 'desktop-windows'}
+                      size={18}
+                      color={isLocked ? '#059669' : '#7C3AED'}
+                    />
+                  </View>
+                  <Text style={styles.sectionTitle}>Subscription Plan *</Text>
+                </View>
+
+                {isLocked ? (
+                  <View style={styles.statusPillLocked}>
+                    <Icon name="verified" size={13} color="#059669" />
+                    <Text style={styles.statusPillLockedText}>
+                      Verified & Locked
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.statusPillOnboarding}>
+                    <Text style={styles.statusPillOnboardingText}>
+                      Required Onboarding
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <Text style={styles.sectionSubtitle}>
+                {isLocked
+                  ? 'Your account is verified. Subscription plan cannot be changed. Contact support for plan upgrades.'
+                  : 'Choose your preferred plan. Amount will be deducted manually.'}
+              </Text>
+
+              {isPlansLoading ? (
+                <View style={styles.planLoadingBox}>
+                  <ActivityIndicator size="small" color="#7C3AED" />
+                  <Text style={styles.planLoadingText}>
+                    Loading available plans...
+                  </Text>
+                </View>
+              ) : !subscriptionPlans || subscriptionPlans.length === 0 ? (
+                <View style={styles.noPlansCard}>
+                  <Icon name="info-outline" size={20} color="#6B7280" />
+                  <Text style={styles.noPlansText}>
+                    No active subscription plans available at the moment. Please
+                    contact admin.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.plansList}>
+                  {subscriptionPlans.map((plan: SubscriptionPlan) => {
+                    const isSelected = selectedPlanId === String(plan.id);
+                    const isMonthly = plan.type === 'MONTHLY';
+
+                    return (
+                      <TouchableOpacity
+                        key={String(plan.id)}
+                        style={[
+                          styles.planCard,
+                          isSelected && styles.planCardSelected,
+                          isLocked && styles.planCardLocked,
+                        ]}
+                        onPress={() => handleSelectPlan(String(plan.id))}
+                        activeOpacity={isLocked ? 1 : 0.8}
+                      >
+                        <View style={styles.planCardTop}>
+                          <View style={styles.planBadgeContainer}>
+                            <View
+                              style={[
+                                styles.planTypeTag,
+                                isMonthly
+                                  ? styles.planTypeTagMonthly
+                                  : styles.planTypeTagDaily,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.planTypeTagText,
+                                  isMonthly
+                                    ? styles.planTypeTagTextMonthly
+                                    : styles.planTypeTagTextDaily,
+                                ]}
+                              >
+                                {isMonthly ? 'MONTHLY PASS' : 'DAILY PASS'}
+                              </Text>
+                            </View>
+                            {isMonthly && (
+                              <View style={styles.bestValueBadge}>
+                                <Text style={styles.bestValueText}>
+                                  Popular
+                                </Text>
+                              </View>
+                            )}
+                            {isSelected && isLocked && (
+                              <View style={styles.currentActiveBadge}>
+                                <Text style={styles.currentActiveBadgeText}>
+                                  Active Plan
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+
+                          <View
+                            style={[
+                              styles.radioCircle,
+                              isSelected && styles.radioCircleSelected,
+                              isLocked && styles.radioCircleLocked,
+                            ]}
+                          >
+                            {isSelected && (
+                              <View
+                                style={[
+                                  styles.radioInner,
+                                  isLocked && styles.radioInnerLocked,
+                                ]}
+                              />
+                            )}
+                          </View>
+                        </View>
+
+                        <View style={styles.planDetailsRow}>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text
+                              style={[
+                                styles.planTitle,
+                                isSelected && styles.planTitleSelected,
+                              ]}
+                            >
+                              {plan.name}
+                            </Text>
+                            <Text
+                              style={styles.planDescription}
+                              numberOfLines={2}
+                            >
+                              {plan.description ||
+                                (isMonthly
+                                  ? '30-day uninterrupted store access & customer orders'
+                                  : '24-hour pay-as-you-go store access & orders')}
+                            </Text>
+                          </View>
+
+                          <View style={styles.planPriceContainer}>
+                            <Text style={styles.priceCurrency}>₹</Text>
+                            <Text style={styles.priceAmount}>{plan.price}</Text>
+                            <Text style={styles.priceDuration}>
+                              {isMonthly ? '/mo' : '/day'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.planFeaturesRow}>
+                          <View style={styles.featureItem}>
+                            <Icon
+                              name="check-circle"
+                              size={13}
+                              color={isSelected ? '#7C3AED' : '#10B981'}
+                            />
+                            <Text style={styles.featureText}>
+                              Unlimited Orders
+                            </Text>
+                          </View>
+                          <View style={styles.featureItem}>
+                            <Icon
+                              name="check-circle"
+                              size={13}
+                              color={isSelected ? '#7C3AED' : '#10B981'}
+                            />
+                            <Text style={styles.featureText}>
+                              Instant Payouts
+                            </Text>
+                          </View>
+                          <View style={styles.featureItem}>
+                            <Icon
+                              name="check-circle"
+                              size={13}
+                              color={isSelected ? '#7C3AED' : '#10B981'}
+                            />
+                            <Text style={styles.featureText}>
+                              Store Visibility
+                            </Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            {/* Save Changes Action Button */}
+            {!isLocked && (
+              <View style={styles.buttonContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    (!hasChanges || isUpdating) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleUpdate}
+                  disabled={!hasChanges || isUpdating}
+                  activeOpacity={0.8}
+                >
+                  {isUpdating ? (
+                    <ActivityIndicator color="#FFF" />
+                  ) : (
+                    <Text style={styles.buttonText}>Save Changes</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </ScrollView>
-
-        {/* Footer Action */}
-        {!isLocked && (
-          <View style={styles.footer}>
-            <TouchableOpacity
-              style={[
-                styles.button,
-                (!hasChanges || isUpdating) && styles.buttonDisabled
-              ]}
-              onPress={handleUpdate}
-              disabled={!hasChanges || isUpdating}
-              activeOpacity={0.8}
-            >
-              {isUpdating ? (
-                <ActivityIndicator color="#FFF" />
-              ) : (
-                <Text style={styles.buttonText}>Save Changes</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        )}
       </KeyboardAvoidingView>
 
       {/* VENDOR OWNER SEARCH MODAL */}
@@ -431,11 +1119,12 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
   scrollContent: {
-    paddingBottom: 100,
+    paddingBottom: 24,
   },
   profileSection: {
     alignItems: 'center',
-    paddingVertical: 32,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
   avatarContainer: {
     marginBottom: 16,
@@ -611,6 +1300,260 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#F3F4F6',
   },
+  // SUBSCRIPTION PLAN SECTION
+  subscriptionSection: {
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#EDE9FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionIconBadgeLocked: {
+    backgroundColor: '#ECFDF5',
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  statusPillLocked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  statusPillLockedText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#059669',
+  },
+  statusPillOnboarding: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  statusPillOnboardingText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#7C3AED',
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginBottom: 12,
+    lineHeight: 16,
+  },
+  planLoadingBox: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planLoadingText: {
+    marginTop: 8,
+    fontSize: 13,
+    color: '#6B7280',
+  },
+  noPlansCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 14,
+    backgroundColor: '#F9FAFB',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: 14,
+  },
+  noPlansText: {
+    fontSize: 13,
+    color: '#6B7280',
+    flex: 1,
+  },
+  plansList: {
+    gap: 12,
+  },
+  planCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E5E7EB',
+    borderRadius: 14,
+    padding: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  planCardSelected: {
+    borderColor: '#7C3AED',
+    backgroundColor: '#FAF5FF',
+  },
+  planCardLocked: {
+    backgroundColor: '#FAFAFA',
+    opacity: 0.95,
+  },
+  planCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  planBadgeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  planTypeTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  planTypeTagMonthly: {
+    backgroundColor: '#EDE9FE',
+  },
+  planTypeTagDaily: {
+    backgroundColor: '#E0F2FE',
+  },
+  planTypeTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  planTypeTagTextMonthly: {
+    color: '#7C3AED',
+  },
+  planTypeTagTextDaily: {
+    color: '#0284C7',
+  },
+  bestValueBadge: {
+    backgroundColor: '#FEF08A',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  bestValueText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#854D0E',
+  },
+  currentActiveBadge: {
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  currentActiveBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  radioCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioCircleSelected: {
+    borderColor: '#7C3AED',
+    backgroundColor: '#FFFFFF',
+  },
+  radioCircleLocked: {
+    borderColor: '#059669',
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#7C3AED',
+  },
+  radioInnerLocked: {
+    backgroundColor: '#059669',
+  },
+  planDetailsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  planTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  planTitleSelected: {
+    color: '#7C3AED',
+  },
+  planDescription: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  planPriceContainer: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  priceCurrency: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  priceAmount: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  priceDuration: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#6B7280',
+    marginLeft: 2,
+  },
+  planFeaturesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+  },
+  featureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  featureText: {
+    fontSize: 11,
+    color: '#4B5563',
+    fontWeight: '500',
+  },
+  buttonContainer: {
+    marginTop: 24,
+    marginBottom: 16,
+  },
   button: {
     backgroundColor: COLORS.primary,
     height: 52,
@@ -724,6 +1667,176 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontWeight: '500',
     marginTop: 2,
+  },
+
+  // GUIDE CARD & VIDEO STYLES
+  guideCard: {
+    backgroundColor: '#F5F2FD',
+    borderRadius: 16,
+    padding: 12,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#EFE9FC',
+  },
+  guideHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  guideHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    flex: 1,
+    paddingRight: 8,
+  },
+  guideIconWrapper: {
+    marginRight: 10,
+    marginTop: 2,
+  },
+  guideHeaderTextContainer: {
+    flex: 1,
+  },
+  guideTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  guideSubtitle: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 3,
+    lineHeight: 16,
+  },
+  durationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EDE9FE',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 14,
+  },
+  durationText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#7C3AED',
+    marginLeft: 4,
+  },
+  videoCard: {
+    width: '100%',
+    height: VIDEO_HEIGHT,
+    backgroundColor: '#261D44',
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  videoBgImage: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+  },
+  videoBgTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(26, 22, 48, 0.24)',
+  },
+  videoFrameWrapper: {
+    height: '100%',
+    aspectRatio: 9 / 16,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  videoPlayer: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: 'transparent',
+  },
+  videoEdgeFeatherLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 14,
+  },
+  videoEdgeFeatherRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 14,
+  },
+  videoTouchOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  playButtonCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoBottomControls: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 34,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  videoTimeText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#FFFFFF',
+    minWidth: 64,
+  },
+  scrubTrack: {
+    flex: 1,
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    borderRadius: 1.5,
+    marginHorizontal: 6,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  scrubFilled: {
+    height: 3,
+    backgroundColor: '#8B5CF6',
+    borderRadius: 1.5,
+  },
+  scrubThumb: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#8B5CF6',
+    top: -2.5,
+  },
+  controlIconBtn: {
+    marginLeft: 6,
+    padding: 2,
+  },
+  bufferingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
 

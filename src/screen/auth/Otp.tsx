@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import api from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
@@ -23,21 +24,23 @@ const { width } = Dimensions.get('window');
 
 interface OTPVerificationScreenProps {
   navigation: NavigationProp<RootStackParamList>;
-  route: { params?: { mobile?: string } };
+  route: { params?: { mobile?: string; otp?: string } };
 }
 
 const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
   navigation,
   route,
 }) => {
+  const insets = useSafeAreaInsets();
   const [otp, setOtp] = useState<string[]>(['', '', '', '']);
   const [timer, setTimer] = useState<number>(60);
   const [loading, _setLoading] = useState<boolean>(false);
   const [verifyLoading, setVerifyLoading] = useState<boolean>(false);
   const inputRefs = useRef<Array<TextInput | null>>([]);
   const phoneNumber = route?.params?.mobile;
+  const [receivedOtp, setReceivedOtp] = useState<string | undefined>(route?.params?.otp);
 
-  const { login } = useAuth()
+  const { login } = useAuth();
 
   useEffect(() => {
     if (timer > 0) {
@@ -84,9 +87,18 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
     setTimer(60);
     setOtp(['', '', '', '']);
     try {
-      const res = await api.post('/auth/user/request-otp', { mobile: phoneNumber });
+      const res = await api.post('/auth/vendor/request-otp', {
+        mobile: phoneNumber,
+      });
       if (res.data.success) {
-        ToastAndroid.show('OTP resent successfully', ToastAndroid.SHORT);
+        const newOtp = res.data?.data?.otp;
+        if (newOtp) {
+          setReceivedOtp(String(newOtp));
+        }
+        ToastAndroid.show(
+          newOtp ? `Your OTP is ${newOtp}` : 'OTP resent successfully',
+          ToastAndroid.LONG,
+        );
       }
     } catch (error) {
       if (error instanceof AxiosError) {
@@ -140,9 +152,9 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.logoContainer}>
-          <Text style={styles.logoText}>Minta Fresh</Text>
+          <Text style={styles.logoText}>Tanggy</Text>
         </View>
-        <Text style={styles.tagline}>Quick & Fresh</Text> 
+        <Text style={styles.tagline}>Quick & Fresh</Text>
       </View>
 
       {/* Content */}
@@ -151,7 +163,10 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
 
         <View style={styles.phoneNumberContainer}>
           <Text style={styles.phoneNumberText}>Sent to {phoneNumber}</Text>
-          <TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Icon
               name="edit"
               size={20}
@@ -160,6 +175,11 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
             />
           </TouchableOpacity>
         </View>
+        {receivedOtp ? (
+          <Text style={styles.otpHintText}>
+            Your OTP is <Text style={styles.otpHintCode}>{receivedOtp}</Text>
+          </Text>
+        ) : null}
 
         {/* OTP Input Boxes */}
         <View style={styles.otpContainer}>
@@ -186,26 +206,34 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
           style={[
             styles.verifyButton,
             (otp.join('').length < 4 || verifyLoading) &&
-            styles.verifyButtonDisabled,
+              styles.verifyButtonDisabled,
           ]}
           onPress={handleVerify}
-          disabled={otp.join('').length < 4 || verifyLoading}>
+          disabled={otp.join('').length < 4 || verifyLoading}
+        >
           <Text
             style={[
               styles.verifyButtonText,
               (otp.join('').length < 4 || verifyLoading) &&
-              styles.verifyButtonTextDisabled,
-            ]}>
+                styles.verifyButtonTextDisabled,
+            ]}
+          >
             {verifyLoading ? 'Verifying...' : 'Verify'}
           </Text>
         </TouchableOpacity>
 
         {/* Footer */}
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 24 }]}>
           <View style={styles.timerContainer}>
             <Text style={styles.timerText}>
-              Get verification code again in{' '}
-              <Text style={styles.timerValue}>{formatTime(timer)}</Text>
+              {timer > 0 ? (
+                <>
+                  Get verification code again in{' '}
+                  <Text style={styles.timerValue}>{formatTime(timer)}</Text>
+                </>
+              ) : (
+                "Didn't receive the code? You can resend OTP now"
+              )}
             </Text>
           </View>
 
@@ -213,13 +241,15 @@ const OTPVerificationScreen: React.FC<OTPVerificationScreenProps> = ({
             <TouchableOpacity
               style={[styles.button, timer > 0 && styles.buttonDisabled]}
               disabled={timer > 0 || loading}
-              onPress={handleResendSMS}>
+              onPress={handleResendSMS}
+            >
               <Text
                 style={[
                   styles.buttonText,
                   timer > 0 && styles.buttonTextDisabled,
-                ]}>
-                Get via SMS
+                ]}
+              >
+                Resend OTP
               </Text>
             </TouchableOpacity>
           </View>
@@ -275,7 +305,18 @@ const styles = StyleSheet.create({
   phoneNumberContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 30,
+    marginBottom: 12,
+  },
+  otpHintText: {
+    fontSize: 15,
+    color: '#666666',
+    fontWeight: '500',
+    marginBottom: 24,
+  },
+  otpHintCode: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   phoneNumberText: {
     fontSize: 16,

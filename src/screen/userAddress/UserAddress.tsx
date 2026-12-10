@@ -26,6 +26,7 @@ import {
 } from '../../utils/permissions/location';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../../theme/color';
+import { useVendorById } from '../../hooks/useVendorQueries';
 
 const { height, width } = Dimensions.get('window');
 
@@ -51,28 +52,68 @@ interface PlaceDetails {
   };
 }
 
-function AddAddress() {
+const extractPincode = (address?: string | null): string => {
+  if (!address) return '';
+  const match = String(address).match(/\b\d{6}\b/);
+  return match ? match[0] : '';
+};
+
+interface AddAddressProps {
+  navigation?: any;
+}
+
+function AddAddress({ navigation }: AddAddressProps) {
+  const { data: vendor } = useVendorById();
   const [showBottomSheet, setShowBottomSheet] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [selectedTag, setSelectedTag] = useState('Home');
-  const [completeAddress, setCompleteAddress] = useState('');
-  const [floor, setFloor] = useState('');
+  const [completeAddress, setCompleteAddress] = useState(
+    vendor?.completeAddress || vendor?.mainAddress || '',
+  );
+  const [floor, setFloor] = useState(vendor?.floor || '');
+  const [pincode, setPincode] = useState(
+    vendor?.pincode ||
+      extractPincode(vendor?.completeAddress) ||
+      extractPincode(vendor?.mainAddress) ||
+      '',
+  );
   const [landmark, setLandmark] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [receiverName, setReceiverName] = useState('');
-  const [receiverContact, setReceiverContact] = useState('');
+  const [receiverName, setReceiverName] = useState(
+    vendor?.ownerName || vendor?.shopName || vendor?.companyName || '',
+  );
+  const [receiverContact, setReceiverContact] = useState(() => {
+    const raw =
+      vendor?.contactNumber ||
+      vendor?.mobile ||
+      vendor?.ownerMobile ||
+      vendor?.vendorOwner?.mobile;
+    if (!raw) return '';
+    const clean = String(raw).replace(/\D/g, '');
+    return clean.length > 10 ? clean.slice(-10) : clean;
+  });
   const [hasLocationPermission, setHasLocationPermission] =
     useState<boolean>(false);
   const [selectedCoords, setSelectedCoords] = useState<{
     latitude: number;
     longitude: number;
-  } | null>(null);
-  const [currentAddress, setCurrentAddress] = useState('');
+  } | null>(
+    vendor?.latitude && vendor?.longitude
+      ? {
+          latitude: Number(vendor.latitude),
+          longitude: Number(vendor.longitude),
+        }
+      : null,
+  );
+  const [currentAddress, setCurrentAddress] = useState(
+    vendor?.mainAddress || vendor?.completeAddress || '',
+  );
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [addressLoading, setAddressLoading] = useState(false);
   const [mapHeight, setMapHeight] = useState(0);
 
   const [formSubmitting, setFormSubmitting] = useState(false);
+  const hasUserEditedAddress = useRef<boolean>(false);
 
   // Autocomplete states
   const [searchText, setSearchText] = useState('');
@@ -81,6 +122,57 @@ function AddAddress() {
   const [showResults, setShowResults] = useState(false);
 
   const mapRef = useRef<MapView>(null);
+
+  // Sync address and pincode helper
+  const syncAddressAndPincode = (address: string, force: boolean = false) => {
+    setCurrentAddress(address);
+    const pin = extractPincode(address);
+    if (force || !hasUserEditedAddress.current) {
+      setCompleteAddress(address);
+      if (pin) {
+        setPincode(pin);
+      }
+    } else {
+      if (pin && !pincode) {
+        setPincode(pin);
+      }
+      if (!completeAddress) {
+        setCompleteAddress(address);
+      }
+    }
+  };
+
+  // Prefill when vendor data loads
+  useEffect(() => {
+    if (vendor) {
+      if (vendor.ownerName || vendor.shopName || vendor.companyName) {
+        setReceiverName(prev => prev || vendor.ownerName || vendor.shopName || vendor.companyName || '');
+      }
+      const rawMobile =
+        vendor.contactNumber ||
+        vendor.mobile ||
+        vendor.ownerMobile ||
+        vendor.vendorOwner?.mobile;
+      if (rawMobile) {
+        const clean = String(rawMobile).replace(/\D/g, '');
+        const phone10 = clean.length > 10 ? clean.slice(-10) : clean;
+        setReceiverContact(prev => prev || phone10);
+      }
+      if (vendor.completeAddress || vendor.mainAddress) {
+        setCompleteAddress(prev => prev || vendor.completeAddress || vendor.mainAddress || '');
+      }
+      const extractedPin =
+        vendor.pincode ||
+        extractPincode(vendor.completeAddress) ||
+        extractPincode(vendor.mainAddress);
+      if (extractedPin) {
+        setPincode(prev => prev || extractedPin);
+      }
+      if (vendor.floor) {
+        setFloor(prev => prev || vendor.floor || '');
+      }
+    }
+  }, [vendor]);
 
   // Get address from Ola Maps Reverse Geocoding
   const getAddressFromCoords = async (lat: number, lng: number): Promise<string> => {
@@ -103,9 +195,21 @@ function AddAddress() {
     setShowSearchModal(true);
   };
   const handleAddDetailsPress = () => {
+    if (!completeAddress && currentAddress) {
+      setCompleteAddress(currentAddress);
+    }
+    if (!pincode && currentAddress) {
+      setPincode(extractPincode(currentAddress));
+    }
     setShowBottomSheet(true);
   };
   const handleChangePress = () => {
+    if (!completeAddress && currentAddress) {
+      setCompleteAddress(currentAddress);
+    }
+    if (!pincode && currentAddress) {
+      setPincode(extractPincode(currentAddress));
+    }
     setShowBottomSheet(true);
   };
   const closeBottomSheet = () => {
@@ -129,7 +233,7 @@ function AddAddress() {
           location.latitude,
           location.longitude,
         );
-        setCurrentAddress(address);
+        syncAddressAndPincode(address);
         mapRef.current?.animateToRegion(
           {
             latitude: location.latitude,
@@ -157,7 +261,7 @@ function AddAddress() {
             location.latitude,
             location.longitude,
           );
-          setCurrentAddress(address);
+          syncAddressAndPincode(address);
           mapRef.current?.animateToRegion(
             {
               latitude: location.latitude,
@@ -255,7 +359,7 @@ function AddAddress() {
         longitude: details.geometry.location.lng,
       };
       setSelectedCoords(newCoords);
-      setCurrentAddress(details.formatted_address);
+      syncAddressAndPincode(details.formatted_address, true);
       mapRef.current?.animateToRegion(
         {
           latitude: newCoords.latitude,
@@ -299,7 +403,7 @@ function AddAddress() {
               location.latitude,
               location.longitude,
             );
-            setCurrentAddress(address);
+            syncAddressAndPincode(address);
             mapRef.current?.animateToRegion(
               {
                 latitude: location.latitude,
@@ -323,7 +427,7 @@ function AddAddress() {
                 location.latitude,
                 location.longitude,
               );
-              setCurrentAddress(address);
+              syncAddressAndPincode(address);
               mapRef.current?.animateToRegion(
                 {
                   latitude: location.latitude,
@@ -355,7 +459,7 @@ function AddAddress() {
             selectedCoords.latitude,
             selectedCoords.longitude,
           );
-          setCurrentAddress(address);
+          syncAddressAndPincode(address);
         } catch (error) {
           console.error('Address update error:', error);
         } finally {
@@ -379,6 +483,7 @@ function AddAddress() {
     receiverName.trim().length > 0 &&
     receiverContact.trim().length >= 10 && // at least 10 digits
     completeAddress.trim().length > 0 &&
+    (pincode.trim().length === 6 || pincode.trim().length === 0) &&
     currentAddress.trim().length > 0;
 
   const Loader = () => (
@@ -404,7 +509,9 @@ function AddAddress() {
       {/* Header */}
       <SafeAreaView style={styles.header}>
         <View style={styles.headerContent}>
-          <TouchableOpacity style={styles.backButton}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => navigation?.goBack?.()}>
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Confirm delivery location</Text>
@@ -594,7 +701,14 @@ function AddAddress() {
                   style={styles.textInput}
                   placeholder="Complete Address *"
                   value={completeAddress}
-                  onChangeText={setCompleteAddress}
+                  onChangeText={(val) => {
+                    hasUserEditedAddress.current = true;
+                    setCompleteAddress(val);
+                    const extracted = extractPincode(val);
+                    if (extracted && extracted !== pincode) {
+                      setPincode(extracted);
+                    }
+                  }}
                   placeholderTextColor={COLORS.muted}
                   multiline
                 />
@@ -610,6 +724,17 @@ function AddAddress() {
                   placeholder="Landmark (Optional)"
                   value={landmark}
                   onChangeText={setLandmark}
+                  placeholderTextColor={COLORS.muted}
+                />
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="Pincode *"
+                  value={pincode}
+                  onChangeText={(val) => {
+                    setPincode(val);
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={6}
                   placeholderTextColor={COLORS.muted}
                 />
                 <TextInput
@@ -643,10 +768,14 @@ function AddAddress() {
                   if (!isFormValid) return;
                   try {
                     setFormSubmitting(true);
+                    let finalAddress = completeAddress.trim();
+                    if (pincode && !finalAddress.includes(pincode)) {
+                      finalAddress = `${finalAddress}, ${pincode}`;
+                    }
                     const res = await api.post('/user/address/create', {
                       type: selectedTag.toUpperCase(),
                       mainAddress: currentAddress || 'Unknown',
-                      completeAddress,
+                      completeAddress: finalAddress,
                       receiverName,
                       receiverContact,
                       landMark: landmark,

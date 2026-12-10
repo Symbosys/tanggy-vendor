@@ -88,6 +88,7 @@ export default function PackingOrderHistoryScreen({ navigation }: AppNavigation)
                         <MaterialIcons name="arrow-back" size={24} color={COLORS.textPrimary} />
                     </TouchableOpacity>
                     <Text style={styles.title}>Packing Order History 📦</Text>
+                    <View style={{ width: 48 }} />
                 </View>
 
                 {/* Search Bar */}
@@ -257,7 +258,6 @@ const styles = StyleSheet.create({
         color: COLORS.primary,
         flex: 1,
         textAlign: 'center',
-        marginLeft: -48,
     },
     searchContainer: {
         backgroundColor: COLORS.white,

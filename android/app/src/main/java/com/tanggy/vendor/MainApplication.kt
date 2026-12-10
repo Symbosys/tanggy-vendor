@@ -1,4 +1,4 @@
-package com.mintafresh.vendor
+package com.tanggy.vendor
 
 import android.app.Application
 import com.facebook.react.PackageList

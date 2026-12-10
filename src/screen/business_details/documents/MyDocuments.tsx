@@ -9,10 +9,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useVendorDocumentStore } from '../../../api/hooks/document';
+import { useVendorDocumentStore, getFssaiComplianceStatus } from '../../../api/hooks/document';
 import { useAuth } from '../../../context/AuthContext';
 import { COLORS } from '../../../theme/color';
 import { AppNavigation } from '../../../types/types';
+import { FssaiComplianceModal } from '../../../components/fssai/FssaiComplianceModal';
 
 interface DocumentVisibility {
     [key: string]: boolean;
@@ -21,6 +22,7 @@ interface DocumentVisibility {
 const MyDocuments = ({ navigation }: AppNavigation) => {
     const { vendorId } = useAuth();
     const { document, loading, fetchDocument } = useVendorDocumentStore();
+    const [isFssaiModalOpen, setIsFssaiModalOpen] = useState(false);
     const insets = useSafeAreaInsets();
     const [visibleDocs, setVisibleDocs] = useState<DocumentVisibility>({
         aadhaar: false,
@@ -34,6 +36,7 @@ const MyDocuments = ({ navigation }: AppNavigation) => {
         }
     }, [vendorId, fetchDocument]);
 
+    const fssaiStatus = getFssaiComplianceStatus(document);
     const headerPaddingTop = insets.top > 0 ? insets.top + 10 : 30;
 
     const documents = [
@@ -61,14 +64,33 @@ const MyDocuments = ({ navigation }: AppNavigation) => {
         },
         {
             id: 'fssai',
-            title: 'FSSAI License',
-            subtitle: 'Food Safety Certificate',
+            title:
+                fssaiStatus.type === 'REGISTRATION_NUMBER'
+                    ? 'FSSAI Registration'
+                    : fssaiStatus.type === 'AGREEMENT_90_DAYS'
+                    ? 'FSSAI Undertaking'
+                    : 'FSSAI License',
+            subtitle:
+                fssaiStatus.type === 'PERMANENT_LICENSE'
+                    ? 'Permanent Food Safety License'
+                    : fssaiStatus.type === 'REGISTRATION_NUMBER'
+                    ? fssaiStatus.isWarning
+                        ? '⚠️ Expired (Permanent License Required)'
+                        : `Temporary Registration (${fssaiStatus.daysRemaining} days left)`
+                    : fssaiStatus.type === 'AGREEMENT_90_DAYS'
+                    ? fssaiStatus.isWarning
+                        ? '⚠️ Expired (Renew Agreement / Upload FSSAI)'
+                        : `90-Day Agreement Cycle ${fssaiStatus.cycle} (${fssaiStatus.daysRemaining} days left)`
+                    : 'Food Safety Certificate',
             icon: 'restaurant',
-            number: document?.fassaiNumber || 'Not provided',
+            number:
+                fssaiStatus.type === 'AGREEMENT_90_DAYS'
+                    ? '90-Day Agreement Active'
+                    : fssaiStatus.registrationNumber || document?.fassaiNumber || 'Not provided',
             verified: document?.isFassaiVerified || false,
             gradientColors: ['#4facfe', '#00f2fe'],
-            bgColor: '#F0FEFF',
-            iconColor: '#00bcd4',
+            bgColor: fssaiStatus.isWarning ? '#FEF2F2' : '#F0FEFF',
+            iconColor: fssaiStatus.isWarning ? '#EF4444' : '#00bcd4',
         },
     ];
 
@@ -284,7 +306,11 @@ const MyDocuments = ({ navigation }: AppNavigation) => {
                                             {doc.verified ? (
                                                 <View style={styles.statusRow}>
                                                     <Icon name="check-circle" size={14} color="#10B981" />
-                                                    <Text style={styles.statusTextVerified}>Verified</Text>
+                                                    <Text style={styles.statusTextVerified}>
+                                                        {doc.id === 'fssai' && fssaiStatus.isWarning
+                                                            ? 'Action Required'
+                                                            : 'Verified'}
+                                                    </Text>
                                                 </View>
                                             ) : doc.number !== 'Not provided' ? (
                                                 <View style={styles.statusRow}>
@@ -298,6 +324,36 @@ const MyDocuments = ({ navigation }: AppNavigation) => {
                                                 </View>
                                             )}
                                         </View>
+
+                                        {/* FSSAI Update / Renew Button */}
+                                        {doc.id === 'fssai' && fssaiStatus.type !== 'PERMANENT_LICENSE' && (
+                                            <TouchableOpacity
+                                                onPress={() => setIsFssaiModalOpen(true)}
+                                                activeOpacity={0.8}
+                                                style={{
+                                                    marginTop: 12,
+                                                    paddingVertical: 10,
+                                                    paddingHorizontal: 12,
+                                                    backgroundColor: fssaiStatus.isWarning ? '#DC2626' : '#7C3AED',
+                                                    borderRadius: 10,
+                                                    flexDirection: 'row',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    gap: 6,
+                                                }}
+                                            >
+                                                <Icon name="assignment" size={16} color="#FFFFFF" />
+                                                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                                                    {fssaiStatus.isWarning
+                                                        ? fssaiStatus.type === 'REGISTRATION_NUMBER'
+                                                            ? 'Fill Permanent License'
+                                                            : 'Sign Next 90-Day Agreement'
+                                                        : fssaiStatus.type === 'AGREEMENT_90_DAYS'
+                                                        ? 'Upload License / Renew Agreement'
+                                                        : 'Upload Permanent License'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
                                     </View>
                                 </View>
                             ))}
@@ -337,6 +393,19 @@ const MyDocuments = ({ navigation }: AppNavigation) => {
 
                 <View style={{ height: 40 }} />
             </ScrollView>
+
+            <FssaiComplianceModal
+                visible={isFssaiModalOpen}
+                navigation={navigation}
+                onClose={() => setIsFssaiModalOpen(false)}
+                onSuccess={() => {
+                    setIsFssaiModalOpen(false);
+                    if (vendorId) {
+                        fetchDocument(vendorId);
+                    }
+                }}
+                document={document}
+            />
         </View>
     );
 };

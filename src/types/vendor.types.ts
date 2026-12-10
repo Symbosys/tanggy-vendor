@@ -56,6 +56,15 @@ export interface Vendor {
   createdAt: string;
   updatedAt: string;
   vendorWorkLocations: VendorWorkLocation;
+  vendorSubscriptions?: Array<{
+    id: string | number;
+    subscriptionId: string | number;
+    pricePaid: string | number;
+    status: string;
+    subscription?: any;
+    startDate?: string | null;
+    endDate?: string | null;
+  }>;
 }
 
 

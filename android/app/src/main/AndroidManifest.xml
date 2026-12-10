@@ -31,36 +31,38 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
 
-        <!-- 🔥 DEEP LINK: mintafresh-vendor:// and mintafreshvendor:// -->
+        <!-- 🔥 DEEP LINK: tanggy-vendor:// and tanggyvendor:// -->
         <intent-filter android:autoVerify="true">
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="mintafresh-vendor" />
+            <data android:scheme="tanggy-vendor" />
         </intent-filter>
 
         <intent-filter android:autoVerify="true">
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="mintafreshvendor" />
+            <data android:scheme="tanggyvendor" />
         </intent-filter>
 
-        <!-- 🔥 UNIVERSAL LINK: vendor.mintafresh.com and mintafresh-vendor.com -->
+        <!-- 🔥 UNIVERSAL LINK: vendor.tanggy.in and tanggy-vendor.com -->
         <intent-filter android:autoVerify="true">
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="https" android:host="vendor.mintafresh.com" />
-            <data android:scheme="http" android:host="vendor.mintafresh.com" />
+            <data android:scheme="https" android:host="vendor.tanggy.in" />
+            <data android:scheme="http" android:host="vendor.tanggy.in" />
+            <data android:scheme="https" android:host="tanggy-vendor.com" />
+            <data android:scheme="http" android:host="tanggy-vendor.com" />
         </intent-filter>
 
         <intent-filter android:autoVerify="true">
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="https" android:host="mintafresh.com" android:pathPrefix="/vendor" />
-            <data android:scheme="http" android:host="mintafresh.com" android:pathPrefix="/vendor" />
+            <data android:scheme="https" android:host="tanggy.in" android:pathPrefix="/vendor" />
+            <data android:scheme="http" android:host="tanggy.in" android:pathPrefix="/vendor" />
         </intent-filter>
 
 

@@ -9,9 +9,12 @@ import {
   Text,
   TouchableOpacity,
   View,
-  Linking
+  Linking,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import api from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
@@ -33,26 +36,70 @@ interface LinkItem {
 
 // --- Menu Data ---
 const restaurantInfo: LinkItem[] = [
-  { icon: 'person', title: 'Personal Info', route: 'UpdateProfile', subtext: 'Update your personal details' },
-  { icon: 'description', title: 'Documents', route: 'MyDocuments', subtext: 'Manage vendor documents' },
-  { icon: 'store', title: 'Shop Details', route: 'MyShopDetails', subtext: 'Address & shop info' },
-  { icon: 'location-on', title: 'Work Location', route: 'WorkLocation', subtext: 'Update service area' },
+  {
+    icon: 'person',
+    title: 'Personal Info',
+    route: 'UpdateProfile',
+    subtext: 'Update your personal details',
+  },
+  {
+    icon: 'description',
+    title: 'Documents',
+    route: 'MyDocuments',
+    subtext: 'Manage vendor documents',
+  },
+  {
+    icon: 'store',
+    title: 'Shop Details',
+    route: 'MyShopDetails',
+    subtext: 'Address & shop info',
+  },
+  // { icon: 'location-on', title: 'Work Location', route: 'WorkLocation', subtext: 'Update service area' },
   // { icon: 'image', title: 'Shop Image', route: 'ShopImage', subtext: 'Update storefront photo' },
   // { icon: 'gesture', title: 'Signature', route: 'SignatureUpload', subtext: 'Digital signature' },
-  { icon: 'account-balance', title: 'Bank Details', route: 'BankList', subtext: 'Payout accounts' },
+  {
+    icon: 'account-balance',
+    title: 'Bank Details',
+    route: 'BankList',
+    subtext: 'Payout accounts',
+  },
 ];
 
 const operations: LinkItem[] = [
-  { icon: 'analytics', title: 'Analytics', route: 'Analytics', subtext: 'Sales & performance' },
+  {
+    icon: 'analytics',
+    title: 'Analytics',
+    route: 'Analytics',
+    subtext: 'Sales & performance',
+  },
   { icon: 'inventory', title: 'Packing Items', route: 'PackingBegItems' },
   // { icon: 'shopping-cart', title: 'Packing Cart', route: 'Packingcart' },
-  { icon: 'receipt-long', title: 'Packing Orders', route: 'PackingOrderHistory' },
+  {
+    icon: 'receipt-long',
+    title: 'Packing Orders',
+    route: 'PackingOrderHistory',
+  },
 ];
 
 const support: LinkItem[] = [
-  { icon: 'help-outline', title: 'Help & Support', route: 'AiAssistant', subtext: 'AI Partner Support Assistant' },
-  { icon: 'gavel', title: 'Terms & Conditions', route: 'Docs', params: { type: 'TERMS_AND_CONDITIONS' } },
-  { icon: 'verified-user', title: 'Privacy Policy', route: 'Docs', params: { type: 'PRIVACY_POLICY' } },
+  {
+    icon: 'help-outline',
+    title: 'Help & Support',
+    route: 'AiAssistant',
+    subtext: 'AI Partner Support Assistant',
+  },
+  {
+    icon: 'gavel',
+    title: 'Terms & Conditions',
+    route: 'Docs',
+    params: { type: 'TERMS_AND_CONDITIONS' },
+  },
+  {
+    icon: 'verified-user',
+    title: 'Privacy Policy',
+    route: 'Docs',
+    params: { type: 'PRIVACY_POLICY' },
+  },
 ];
 
 const VendorProfileScreen = ({ navigation }: AppNavigation) => {
@@ -95,7 +142,8 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
         {data.map((item, index) => {
           const isDocsRoute = item.route === 'MyDocuments';
           // Check if all major docs are verified
-          const isVerified = isDocsRoute &&
+          const isVerified =
+            isDocsRoute &&
             document?.isAadhaarVerified &&
             document?.isPanVerified &&
             (document?.fassaiNumber ? document?.isFassaiVerified : true);
@@ -107,11 +155,22 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
                 onPress={() => handleLinkPress(item)}
                 activeOpacity={0.7}
               >
-                <View style={[styles.iconBox, { backgroundColor: item.color || '#F3E8FF' }]}>
+                <View
+                  style={[
+                    styles.iconBox,
+                    { backgroundColor: item.color || '#F3E8FF' },
+                  ]}
+                >
                   <Icon name={item.icon} size={22} color={COLORS.primary} />
                 </View>
                 <View style={styles.menuContent}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
                     <Text style={styles.menuTitle}>{item.title}</Text>
                     {isVerified && (
                       <View style={styles.verifiedBadge}>
@@ -120,13 +179,15 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
                       </View>
                     )}
                   </View>
-                  {item.subtext && <Text style={styles.menuSubtitle}>{item.subtext}</Text>}
+                  {item.subtext && (
+                    <Text style={styles.menuSubtitle}>{item.subtext}</Text>
+                  )}
                 </View>
                 <Icon name="chevron-right" size={20} color="#CBD5E1" />
               </TouchableOpacity>
               {index < data.length - 1 && <View style={styles.separator} />}
             </View>
-          )
+          );
         })}
       </View>
     </View>
@@ -134,79 +195,95 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
 
   return (
     // <SafeAreaView style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        bounces={false}
-        overScrollMode="never"
-      >
-        {/* --- HEADER (Inside ScrollView now) --- */}
-        <View style={[styles.headerBackground, { paddingTop: headerPaddingTop }]}>
-          <View style={styles.headerContent}>
-            <Text style={styles.headerTitle}>Profile</Text>
-            {/* <TouchableOpacity style={styles.editBtn}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      bounces={false}
+      overScrollMode="never"
+    >
+      {/* --- HEADER (Inside ScrollView now) --- */}
+      <View style={[styles.headerBackground, { paddingTop: headerPaddingTop }]}>
+        <View style={styles.headerContent}>
+          <Text style={styles.headerTitle}>Profile</Text>
+          {/* <TouchableOpacity style={styles.editBtn}>
               <Icon name="edit" size={20} color="#FFF" />
             </TouchableOpacity> */}
-          </View>
         </View>
+      </View>
 
-        {/* --- PROFILE CARD --- */}
-        <View style={styles.profileCard}>
-          {isLoading ? (
-            <ActivityIndicator color={COLORS.primary} size="large" />
-          ) : (
-            <>
-              <View style={styles.avatarContainer}>
-                <Image
-                  source={{ uri: vendor?.images?.url || 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png' }}
-                  style={styles.avatar}
-                />
-                <TouchableOpacity
-                  style={styles.cameraBadge}
-                  onPress={() => navigation.navigate('ShopImage' as never)}
-                  activeOpacity={0.8}
-                >
-                  <Icon name="camera-alt" size={16} color="#FFF" />
-                </TouchableOpacity>
-              </View>
+      {/* --- PROFILE CARD --- */}
+      <View style={styles.profileCard}>
+        {isLoading ? (
+          <ActivityIndicator color={COLORS.primary} size="large" />
+        ) : (
+          <>
+            <View style={styles.avatarContainer}>
+              <Image
+                source={{
+                  uri:
+                    vendor?.images?.url ||
+                    'https://cdn-icons-png.flaticon.com/512/3135/3135715.png',
+                }}
+                style={styles.avatar}
+              />
+              <TouchableOpacity
+                style={styles.cameraBadge}
+                onPress={() => navigation.navigate('ShopImage' as never)}
+                activeOpacity={0.8}
+              >
+                <Icon name="camera-alt" size={16} color="#FFF" />
+              </TouchableOpacity>
+            </View>
 
-              <Text style={styles.name}>{vendor?.shopName || 'Vendor Name'}</Text>
-              <Text style={styles.address}>{vendor?.completeAddress || 'No address details available'}</Text>
+            <Text style={styles.name}>{vendor?.shopName || 'Vendor Name'}</Text>
+            <Text style={styles.address}>
+              {vendor?.completeAddress || 'No address details available'}
+            </Text>
 
-              <View style={[styles.statusBadge, { backgroundColor: vendor?.isApproved ? '#DCFCE7' : '#FEE2E2' }]}>
-                <Icon
-                  name={vendor?.isApproved ? 'verified' : 'pending'}
-                  size={14}
-                  color={vendor?.isApproved ? '#166534' : '#991B1B'}
-                />
-                <Text style={[styles.statusText, { color: vendor?.isApproved ? '#166534' : '#991B1B' }]}>
-                  {vendor?.isApproved ? 'Verified' : 'Pending Approval'}
-                </Text>
-              </View>
-            </>
-          )}
-        </View>
+            <View
+              style={[
+                styles.statusBadge,
+                { backgroundColor: vendor?.isApproved ? '#DCFCE7' : '#FEE2E2' },
+              ]}
+            >
+              <Icon
+                name={vendor?.isApproved ? 'verified' : 'pending'}
+                size={14}
+                color={vendor?.isApproved ? '#166534' : '#991B1B'}
+              />
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: vendor?.isApproved ? '#166534' : '#991B1B' },
+                ]}
+              >
+                {vendor?.isApproved ? 'Verified' : 'Pending Approval'}
+              </Text>
+            </View>
+          </>
+        )}
+      </View>
 
-        {/* --- MENU SECTIONS --- */}
-        <View style={styles.menuContainer}>
-          {renderSection('BUSINESS DETAILS', restaurantInfo)}
-          {renderSection('OPERATIONS', operations)}
-          {renderSection('SUPPORT & LEGAL', support)}
+      {/* --- MENU SECTIONS --- */}
+      <View style={styles.menuContainer}>
+        {renderSection('BUSINESS DETAILS', restaurantInfo)}
+        {renderSection('OPERATIONS', operations)}
+        {renderSection('SUPPORT & LEGAL', support)}
 
-          {/* --- LOGOUT --- */}
-          <TouchableOpacity
-            style={styles.logoutButton}
-            activeOpacity={0.8}
-            onPress={handleLogout}
-          >
-            <Icon name="logout" size={20} color="#EF4444" />
-            <Text style={styles.logoutText}>Log Out</Text>
-          </TouchableOpacity>
+        {/* --- LOGOUT --- */}
+        <TouchableOpacity
+          style={styles.logoutButton}
+          activeOpacity={0.8}
+          onPress={handleLogout}
+        >
+          <Icon name="logout" size={20} color="#EF4444" />
+          <Text style={styles.logoutText}>Log Out</Text>
+        </TouchableOpacity>
 
-          <Text style={styles.versionText}>App Version 1.0.0</Text>
-          <View style={{ height: 40 }} />
-        </View>
-      </ScrollView>
+        <Text style={styles.versionText}>App Version 1.0.0</Text>
+        <View style={{ height: 40 }} />
+      </View>
+    </ScrollView>
     // </SafeAreaView>
   );
 };
@@ -403,7 +480,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#CBD5E1',
     fontSize: 12,
-  }
+  },
 });
 
 export default VendorProfileScreen;

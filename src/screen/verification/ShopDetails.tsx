@@ -19,6 +19,9 @@ import {
 } from 'react-native';
 import MapView, { Region } from 'react-native-maps';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import LinearGradient from 'react-native-linear-gradient';
+import Video, { VideoRef, ResizeMode, ViewType } from 'react-native-video';
 import { LoadingOverlay as Loader } from '../../components/loader/Loading';
 import { useAuth } from '../../context/AuthContext';
 import { useVendorById, useVerifyShopDetailsMutation } from '../../hooks/useVendorQueries';
@@ -32,6 +35,9 @@ import {
   turnOnLocation,
 } from '../../utils/permissions/location';
 import { ErrorMessage } from '../../utils/utils';
+
+const locationVideo = require('../../assets/video/location.mp4');
+const videoStudioBg = require('../../assets/image/video_studio_bg.jpg');
 
 const { height, width } = Dimensions.get('window');
 const OLA_API_KEY = 'AbLgb9uuCk5EsknyN9nd1hol4dk85ehUH7izgU1e';
@@ -56,6 +62,18 @@ interface PlaceDetails {
   };
 }
 
+const get10DigitPhone = (phone?: string | null): string => {
+  if (!phone) return '';
+  const digits = String(phone).replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+const extractPincode = (address?: string | null): string => {
+  if (!address) return '';
+  const match = String(address).match(/\b\d{6}\b/);
+  return match ? match[0] : '';
+};
+
 function AddAddress({ navigation }: AppNavigation) {
   const { vendorId } = useAuth();
   const { data: vendor } = useVendorById();
@@ -65,22 +83,77 @@ function AddAddress({ navigation }: AppNavigation) {
 
   const [showBottomSheet, setShowBottomSheet] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
-  const [completeAddress, setCompleteAddress] = useState('');
-  const [floor, setFloor] = useState('');
-  const [pincode, setPincode] = useState('');
-  const [shopName, setShopName] = useState('');
-  const [contactNumber, setContactNumber] = useState('');
+  const [completeAddress, setCompleteAddress] = useState(
+    vendor?.completeAddress || vendor?.mainAddress || '',
+  );
+  const [floor, setFloor] = useState(vendor?.floor || '');
+  const [pincode, setPincode] = useState(
+    vendor?.pincode ||
+      extractPincode(vendor?.completeAddress) ||
+      extractPincode(vendor?.mainAddress) ||
+      '',
+  );
+  const [shopName, setShopName] = useState(
+    vendor?.shopName || vendor?.companyName || vendor?.ownerName || '',
+  );
+  const [contactNumber, setContactNumber] = useState(
+    get10DigitPhone(
+      vendor?.contactNumber ||
+        vendor?.mobile ||
+        vendor?.ownerMobile ||
+        vendor?.vendorOwner?.mobile,
+    ),
+  );
   const [hasLocationPermission, setHasLocationPermission] =
     useState<boolean>(false);
   const [selectedCoords, setSelectedCoords] = useState<{
     latitude: number;
     longitude: number;
-  } | null>(null);
-  const [currentAddress, setCurrentAddress] = useState('');
+  } | null>(
+    vendor?.latitude && vendor?.longitude
+      ? {
+          latitude: Number(vendor.latitude),
+          longitude: Number(vendor.longitude),
+        }
+      : null,
+  );
+  const [currentAddress, setCurrentAddress] = useState(
+    vendor?.mainAddress || vendor?.completeAddress || '',
+  );
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [addressLoading, setAddressLoading] = useState(false);
   const [mapHeight, setMapHeight] = useState(0);
   const [formSubmitting, setFormSubmitting] = useState(false);
+
+  // Video State for Location Guide
+  const videoRef = useRef<VideoRef>(null);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isVideoBuffering, setIsVideoBuffering] = useState<boolean>(true);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(10);
+  const [isVideoVisible, setIsVideoVisible] = useState<boolean>(true);
+
+  // Pause video when modals open or screen is blurred
+  useEffect(() => {
+    if (showBottomSheet || showSearchModal || !isFocused) {
+      setIsPaused(true);
+    }
+  }, [showBottomSheet, showSearchModal, isFocused]);
+
+  const formatTime = (secs: number) => {
+    const totalSecs = Math.max(0, Math.floor(secs));
+    const mins = Math.floor(totalSecs / 60);
+    const remSecs = totalSecs % 60;
+    return `${mins < 10 ? '0' : ''}${mins}:${remSecs < 10 ? '0' : ''}${remSecs}`;
+  };
+
+  const formatDisplayTime = (secs: number) => {
+    const totalSecs = Math.max(0, Math.floor(secs));
+    const mins = Math.floor(totalSecs / 60);
+    const remSecs = totalSecs % 60;
+    return `${mins}:${remSecs < 10 ? '0' : ''}${remSecs}`;
+  };
 
   // Autocomplete states
   const [searchText, setSearchText] = useState('');
@@ -91,7 +164,9 @@ function AddAddress({ navigation }: AppNavigation) {
   // ── State / City / Area picker states ───────────────────────────────
   const [selectedState, setSelectedState] = useState<IState | null>(null);
   const [selectedCity, setSelectedCity] = useState<ICity | null>(null);
-  const [areaName, setAreaName] = useState('');
+  const [areaName, setAreaName] = useState(
+    vendor?.areaName || vendor?.vendorWorkLocations?.area?.name || '',
+  );
   const [showStatePicker, setShowStatePicker] = useState(false);
   const [showCityPicker, setShowCityPicker] = useState(false);
   const [stateSearchText, setStateSearchText] = useState('');
@@ -104,12 +179,33 @@ function AddAddress({ navigation }: AppNavigation) {
     : [];
 
   const mapRef = useRef<MapView>(null);
+  const hasEditedAddressRef = useRef(Boolean(vendor?.completeAddress || vendor?.mainAddress));
+  const hasEditedPincodeRef = useRef(
+    Boolean(
+      vendor?.pincode ||
+        extractPincode(vendor?.completeAddress) ||
+        extractPincode(vendor?.mainAddress),
+    ),
+  );
 
   // ── Helper: extract area name from address ──────────────────────────
   const extractAreaName = (address: string): string => {
     // First segment before comma is usually the locality/area
     const parts = address.split(',').map(p => p.trim());
     return parts[0] || 'Unknown Area';
+  };
+
+  const syncAddressFieldsFromLocation = (address: string) => {
+    if (!address || address === 'Unknown location') return;
+    if (!hasEditedAddressRef.current) {
+      setCompleteAddress(address);
+    }
+    if (!hasEditedPincodeRef.current) {
+      const detectedPin = extractPincode(address);
+      if (detectedPin) {
+        setPincode(detectedPin);
+      }
+    }
   };
   
   // Get address from Ola Maps Reverse Geocoding
@@ -162,6 +258,7 @@ function AddAddress({ navigation }: AppNavigation) {
         );
         setCurrentAddress(address);
         setAreaName(extractAreaName(address));
+        syncAddressFieldsFromLocation(address);
         mapRef.current?.animateToRegion(
           {
             latitude: location.latitude,
@@ -191,6 +288,7 @@ function AddAddress({ navigation }: AppNavigation) {
           );
           setCurrentAddress(address);
           setAreaName(extractAreaName(address));
+          syncAddressFieldsFromLocation(address);
           mapRef.current?.animateToRegion(
             {
               latitude: location.latitude,
@@ -292,6 +390,7 @@ function AddAddress({ navigation }: AppNavigation) {
       setSelectedCoords(newCoords);
       setCurrentAddress(details.formatted_address);
       setAreaName(extractAreaName(details.formatted_address));
+      syncAddressFieldsFromLocation(details.formatted_address);
       mapRef.current?.animateToRegion(
         {
           latitude: newCoords.latitude,
@@ -330,38 +429,17 @@ function AddAddress({ navigation }: AppNavigation) {
           // then get coordinates
           const location = await getCurrentLocation();
           if (location) {
-            setSelectedCoords(location);
-            const address = await getAddressFromCoords(
-              location.latitude,
-              location.longitude,
-            );
-            setCurrentAddress(address);
-            setAreaName(extractAreaName(address));
-            mapRef.current?.animateToRegion(
-              {
-                latitude: location.latitude,
-                longitude: location.longitude,
-                latitudeDelta: initialRegion.latitudeDelta,
-                longitudeDelta: initialRegion.longitudeDelta,
-              },
-              1000,
-            );
-          } else {
-            ToastAndroid.show('Could not fetch location', ToastAndroid.LONG);
-          }
-        } else {
-          const newGranted = await requestLocationPermission();
-          setHasLocationPermission(newGranted);
-          if (newGranted) {
-            const location = await getCurrentLocation();
-            if (location) {
-              setSelectedCoords(location);
+            setSelectedCoords(prev => prev ?? location);
+            if (!vendor?.latitude && !vendor?.longitude) {
               const address = await getAddressFromCoords(
                 location.latitude,
                 location.longitude,
               );
-              setCurrentAddress(address);
-              setAreaName(extractAreaName(address));
+              setCurrentAddress(prev => (prev && prev.trim() ? prev : address));
+              setAreaName(prev =>
+                prev && prev.trim() ? prev : extractAreaName(address),
+              );
+              syncAddressFieldsFromLocation(address);
               mapRef.current?.animateToRegion(
                 {
                   latitude: location.latitude,
@@ -371,6 +449,37 @@ function AddAddress({ navigation }: AppNavigation) {
                 },
                 1000,
               );
+            }
+          } else {
+            ToastAndroid.show('Could not fetch location', ToastAndroid.LONG);
+          }
+        } else {
+          const newGranted = await requestLocationPermission();
+          setHasLocationPermission(newGranted);
+          if (newGranted) {
+            const location = await getCurrentLocation();
+            if (location) {
+              setSelectedCoords(prev => prev ?? location);
+              if (!vendor?.latitude && !vendor?.longitude) {
+                const address = await getAddressFromCoords(
+                  location.latitude,
+                  location.longitude,
+                );
+                setCurrentAddress(prev => (prev && prev.trim() ? prev : address));
+                setAreaName(prev =>
+                  prev && prev.trim() ? prev : extractAreaName(address),
+                );
+                syncAddressFieldsFromLocation(address);
+                mapRef.current?.animateToRegion(
+                  {
+                    latitude: location.latitude,
+                    longitude: location.longitude,
+                    latitudeDelta: initialRegion.latitudeDelta,
+                    longitudeDelta: initialRegion.longitudeDelta,
+                  },
+                  1000,
+                );
+              }
             } else {
               ToastAndroid.show('Could not fetch location', ToastAndroid.LONG);
             }
@@ -395,6 +504,7 @@ function AddAddress({ navigation }: AppNavigation) {
           );
           setCurrentAddress(address);
           setAreaName(extractAreaName(address));
+          syncAddressFieldsFromLocation(address);
         } catch (error) {
           console.error('Address update error:', error);
         } finally {
@@ -415,41 +525,80 @@ function AddAddress({ navigation }: AppNavigation) {
   // Prefill form with vendor data
   useEffect(() => {
     if (vendor) {
-      setShopName(vendor.shopName || '');
-      setContactNumber(vendor.contactNumber || '');
-      setCompleteAddress(vendor.completeAddress || '');
-      setFloor(vendor.floor || '');
-      setPincode(vendor.pincode || '');
+      setShopName(prev => {
+        if (prev && prev.trim().length > 0) return prev;
+        return vendor.shopName || vendor.companyName || vendor.ownerName || '';
+      });
 
-      // Prefill state/city if available
-      if (vendor.state) {
-        const matchedState = allStates.find(
-          s => s.name.toLowerCase() === vendor.state?.toLowerCase(),
-        );
-        if (matchedState) {
-          setSelectedState(matchedState);
-          if (vendor.city) {
-            const cities = City.getCitiesOfState('IN', matchedState.isoCode);
-            const matchedCity = cities.find(
-              c => c.name.toLowerCase() === vendor.city?.toLowerCase(),
-            );
-            if (matchedCity) setSelectedCity(matchedCity);
-          }
-        }
+      setContactNumber(prev => {
+        if (prev && prev.trim().length > 0) return prev;
+        const raw =
+          vendor.contactNumber ||
+          vendor.mobile ||
+          vendor.ownerMobile ||
+          vendor.vendorOwner?.mobile;
+        return get10DigitPhone(raw);
+      });
+
+      if (vendor.completeAddress || vendor.mainAddress) {
+        hasEditedAddressRef.current = true;
       }
+      setCompleteAddress(prev => {
+        if (prev && prev.trim().length > 0) return prev;
+        return vendor.completeAddress || vendor.mainAddress || '';
+      });
+
+      setFloor(prev =>
+        prev && prev.trim().length > 0 ? prev : vendor.floor || '',
+      );
+
+      if (
+        vendor.pincode ||
+        extractPincode(vendor.completeAddress) ||
+        extractPincode(vendor.mainAddress)
+      ) {
+        hasEditedPincodeRef.current = true;
+      }
+      setPincode(prev => {
+        if (prev && prev.trim().length > 0) return prev;
+        return (
+          vendor.pincode ||
+          extractPincode(vendor.completeAddress) ||
+          extractPincode(vendor.mainAddress) ||
+          ''
+        );
+      });
 
       // Prefill coordinates if available
-      if (vendor.latitude && vendor.longitude && !selectedCoords) {
-        setSelectedCoords({
-          latitude: vendor.latitude,
-          longitude: vendor.longitude,
-        });
+      if (vendor.latitude && vendor.longitude) {
+        const lat = Number(vendor.latitude);
+        const lng = Number(vendor.longitude);
+        if (!isNaN(lat) && !isNaN(lng)) {
+          setSelectedCoords(prev => prev ?? { latitude: lat, longitude: lng });
+          mapRef.current?.animateToRegion(
+            {
+              latitude: lat,
+              longitude: lng,
+              latitudeDelta: initialRegion.latitudeDelta,
+              longitudeDelta: initialRegion.longitudeDelta,
+            },
+            1000,
+          );
+        }
       }
-      if (vendor.mainAddress) {
-        setCurrentAddress(vendor.mainAddress);
+      if (vendor.mainAddress || vendor.completeAddress) {
+        setCurrentAddress(prev =>
+          prev && prev.trim().length > 0
+            ? prev
+            : vendor.mainAddress || vendor.completeAddress || '',
+        );
       }
-      if (vendor.areaName) {
-        setAreaName(vendor.areaName);
+      if (vendor.areaName || vendor.vendorWorkLocations?.area?.name) {
+        setAreaName(prev =>
+          prev && prev.trim().length > 0
+            ? prev
+            : vendor.areaName || vendor.vendorWorkLocations?.area?.name || '',
+        );
       }
     }
   }, [vendor]);
@@ -509,6 +658,153 @@ function AddAddress({ navigation }: AppNavigation) {
             Search for area, street name...
           </Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Location Video Guide */}
+      <View style={styles.videoSectionWrapper}>
+        <View style={styles.videoHeaderBar}>
+          <View style={styles.videoHeaderLeft}>
+            <Icon name="play-circle-outline" size={18} color="#8719C6" />
+            <Text style={styles.videoHeaderTitle}>Location Guide</Text>
+            <View style={styles.videoDurationPill}>
+              <Text style={styles.videoDurationPillText}>10s</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            style={styles.videoToggleBtn}
+            onPress={() => setIsVideoVisible(prev => !prev)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.videoToggleBtnText}>
+              {isVideoVisible ? 'Hide Guide' : 'Watch Guide'}
+            </Text>
+            <Icon
+              name={isVideoVisible ? 'keyboard-arrow-up' : 'keyboard-arrow-down'}
+              size={18}
+              color="#8719C6"
+            />
+          </TouchableOpacity>
+        </View>
+
+        {isVideoVisible && (
+          <View style={styles.videoCard}>
+            <Image
+              source={videoStudioBg}
+              style={styles.videoBgImage}
+              resizeMode="cover"
+              blurRadius={2}
+            />
+            <View style={styles.videoBgTint} pointerEvents="none" />
+            <View style={styles.videoFrameWrapper}>
+              <Video
+                ref={videoRef}
+                source={locationVideo}
+                style={styles.videoPlayer}
+                shutterColor="transparent"
+                viewType={ViewType.TEXTURE}
+                resizeMode={ResizeMode.COVER}
+                repeat={true}
+                paused={isPaused || !isFocused}
+                muted={isMuted}
+                onLoad={({ duration: d }) => {
+                  setIsVideoBuffering(false);
+                  if (d && d > 0) setDuration(d);
+                }}
+                onReadyForDisplay={() => setIsVideoBuffering(false)}
+                onProgress={({ currentTime: t }) => {
+                  setCurrentTime(t);
+                  if (t > 0) setIsVideoBuffering(false);
+                }}
+                onBuffer={({ isBuffering }) => setIsVideoBuffering(isBuffering)}
+                onError={err => {
+                  setIsVideoBuffering(false);
+                  console.log('location.mp4 playback error:', err);
+                }}
+              />
+              <LinearGradient
+                colors={['rgba(38, 29, 68, 0.92)', 'rgba(38, 29, 68, 0.35)', 'rgba(38, 29, 68, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.videoEdgeFeatherLeft}
+                pointerEvents="none"
+              />
+              <LinearGradient
+                colors={['rgba(38, 29, 68, 0)', 'rgba(38, 29, 68, 0.35)', 'rgba(38, 29, 68, 0.92)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.videoEdgeFeatherRight}
+                pointerEvents="none"
+              />
+            </View>
+
+            {/* Touch Overlay for Play / Pause */}
+            <TouchableOpacity
+              style={styles.videoTouchOverlay}
+              activeOpacity={1}
+              onPress={() => setIsPaused(prev => !prev)}
+            >
+              {isPaused && (
+                <View style={styles.playButtonCircle}>
+                  <Icon name="play-arrow" size={30} color="#FFFFFF" style={{ marginLeft: 3 }} />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Bottom Video Controls Overlay */}
+            <View style={styles.videoBottomControls}>
+              <Text style={styles.videoTimeText}>
+                {formatDisplayTime(currentTime)} / {formatTime(duration || 10)}
+              </Text>
+
+              <View style={styles.scrubTrack}>
+                <View
+                  style={[
+                    styles.scrubFilled,
+                    {
+                      width: `${
+                        duration > 0
+                          ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.scrubThumb,
+                    {
+                      left: `${
+                        duration > 0
+                          ? Math.min(94, Math.max(0, (currentTime / duration) * 100))
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+
+              {/* Volume Button */}
+              <TouchableOpacity
+                onPress={() => setIsMuted(prev => !prev)}
+                style={styles.controlIconBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Icon
+                  name={isMuted ? 'volume-off' : 'volume-up'}
+                  size={16}
+                  color="#FFFFFF"
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Buffering Indicator */}
+            {isVideoBuffering && (
+              <View style={styles.bufferingOverlay}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              </View>
+            )}
+          </View>
+        )}
       </View>
       {/* Map Container with Fixed Marker */}
       <View
@@ -667,7 +963,10 @@ function AddAddress({ navigation }: AppNavigation) {
                   style={styles.textInput}
                   placeholder="Complete Address *"
                   value={completeAddress}
-                  onChangeText={setCompleteAddress}
+                  onChangeText={text => {
+                    hasEditedAddressRef.current = true;
+                    setCompleteAddress(text);
+                  }}
                   placeholderTextColor={COLORS.muted}
                   multiline
                   editable={!isShopDetailsFixed}
@@ -684,7 +983,10 @@ function AddAddress({ navigation }: AppNavigation) {
                   style={styles.textInput}
                   placeholder="Pincode *"
                   value={pincode}
-                  onChangeText={setPincode}
+                  onChangeText={text => {
+                    hasEditedPincodeRef.current = true;
+                    setPincode(text);
+                  }}
                   placeholderTextColor={COLORS.muted}
                   keyboardType="number-pad"
                   maxLength={6}
@@ -706,7 +1008,7 @@ function AddAddress({ navigation }: AppNavigation) {
                   style={[
                     styles.textInput,
                     styles.pickerButton,
-                    isShopDetailsFixed && { backgroundColor: COLORS.secondary },
+                    isShopDetailsFixed && styles.pickerDisabled,
                   ]}
                   onPress={() => {
                     if (!isShopDetailsFixed) {
@@ -719,7 +1021,7 @@ function AddAddress({ navigation }: AppNavigation) {
                     style={[
                       styles.pickerButtonText,
                       !selectedState && { color: COLORS.muted },
-                      isShopDetailsFixed && { color: COLORS.textSecondary },
+                      isShopDetailsFixed && { color: COLORS.muted },
                     ]}>
                     {selectedState ? selectedState.name : 'Select State *'}
                   </Text>
@@ -733,7 +1035,7 @@ function AddAddress({ navigation }: AppNavigation) {
                   style={[
                     styles.textInput,
                     styles.pickerButton,
-                    (!selectedState || isShopDetailsFixed) && { backgroundColor: COLORS.secondary },
+                    (!selectedState || isShopDetailsFixed) && styles.pickerDisabled,
                   ]}
                   onPress={() => {
                     if (!isShopDetailsFixed && selectedState) {
@@ -746,7 +1048,7 @@ function AddAddress({ navigation }: AppNavigation) {
                     style={[
                       styles.pickerButtonText,
                       !selectedCity && { color: COLORS.muted },
-                      (!selectedState || isShopDetailsFixed) && { color: COLORS.textSecondary },
+                      (!selectedState || isShopDetailsFixed) && { color: COLORS.muted },
                     ]}>
                     {selectedCity
                       ? selectedCity.name
@@ -1060,7 +1362,9 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.secondary,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 8,
@@ -1221,7 +1525,9 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   currentAddressContainer: {
-    backgroundColor: COLORS.secondary,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
     padding: 16,
     borderRadius: 8,
     flexDirection: 'row',
@@ -1230,19 +1536,24 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   currentAddress: {
-    fontSize: 16,
-    color: COLORS.textSecondary,
+    fontSize: 15,
+    color: COLORS.textPrimary,
     flex: 1,
+    marginRight: 10,
+    lineHeight: 20,
   },
   changeButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(135,25,198,0.1)',
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
   },
   changeButtonText: {
     color: COLORS.primary,
     fontWeight: '600',
+    fontSize: 13,
   },
   mapPinNote: {
     fontSize: 12,
@@ -1252,6 +1563,7 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
   textInput: {
+    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: '#e0e0e0',
     borderRadius: 8,
@@ -1260,6 +1572,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     marginBottom: 16,
     minHeight: 50,
+    color: COLORS.textPrimary,
   },
   pickerButton: {
     flexDirection: 'row',
@@ -1270,12 +1583,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textPrimary,
   },
+  pickerDisabled: {
+    backgroundColor: '#f5f5f5',
+    borderColor: '#e0e0e0',
+  },
   pickerArrow: {
     fontSize: 12,
     color: COLORS.muted,
   },
   selectedPickerItem: {
-    backgroundColor: 'rgba(135,25,198,0.08)',
+    backgroundColor: 'rgba(50, 16, 94, 0.08)',
     borderLeftWidth: 3,
     borderLeftColor: COLORS.primary,
   },
@@ -1292,15 +1609,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   confirmButtonSubmitting: {
-    backgroundColor: 'rgba(135,25,198,0.6)',
+    backgroundColor: 'rgba(50, 16, 94, 0.6)',
     paddingVertical: 16,
   },
   confirmButtonDisabled: {
-    backgroundColor: 'rgba(135,25,198,0.3)',
+    backgroundColor: '#E0E0E0',
   },
   confirmButtonTextDisabled: {
-    color: COLORS.white,
-    opacity: 0.6,
+    color: COLORS.muted,
   },
   confirmButtonTextSubmitting: {
     opacity: 0.8,
@@ -1346,7 +1662,9 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    backgroundColor: COLORS.secondary,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
     borderRadius: 8,
     marginLeft: 8,
   },
@@ -1460,6 +1778,169 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textPrimary,
     fontWeight: '500',
+  },
+
+  // VIDEO GUIDE STYLES
+  videoSectionWrapper: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    backgroundColor: COLORS.white,
+  },
+  videoHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    marginBottom: 4,
+  },
+  videoHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  videoHeaderTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#8719C6',
+  },
+  videoDurationPill: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  videoDurationPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#8719C6',
+  },
+  videoToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+  },
+  videoToggleBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8719C6',
+  },
+  videoCard: {
+    width: '100%',
+    height: 185,
+    backgroundColor: '#261D44',
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#8719C6',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  videoBgImage: {
+    ...StyleSheet.absoluteFillObject,
+    width: '100%',
+    height: '100%',
+  },
+  videoBgTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(26, 22, 48, 0.24)',
+  },
+  videoFrameWrapper: {
+    height: '100%',
+    aspectRatio: 9 / 16,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  videoPlayer: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: 'transparent',
+  },
+  videoEdgeFeatherLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 14,
+  },
+  videoEdgeFeatherRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 14,
+  },
+  videoTouchOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  playButtonCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoBottomControls: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 32,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+  },
+  videoTimeText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#FFFFFF',
+    minWidth: 64,
+  },
+  scrubTrack: {
+    flex: 1,
+    height: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    borderRadius: 1.5,
+    marginHorizontal: 8,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  scrubFilled: {
+    height: 3,
+    backgroundColor: '#8719C6',
+    borderRadius: 1.5,
+  },
+  scrubThumb: {
+    position: 'absolute',
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#FFFFFF',
+    top: -3,
+    borderWidth: 1.5,
+    borderColor: '#8719C6',
+  },
+  controlIconBtn: {
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bufferingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
 

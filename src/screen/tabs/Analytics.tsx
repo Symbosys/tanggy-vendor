@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { COLORS } from '../../theme/color';
 import { useAuth } from '../../context/AuthContext';
@@ -18,7 +19,7 @@ import api from '../../api/api';
 
 const { width } = Dimensions.get('window');
 
-const AnalyticsScreen = () => {
+const AnalyticsScreen: React.FC<any> = ({ navigation }) => {
   const [selectedRange, setSelectedRange] = useState('today');
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
@@ -117,14 +118,17 @@ const AnalyticsScreen = () => {
 
   return (
     <View style={styles.container}>
+      {/* Top App Bar */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 10 }}>
+          <Icon name="arrow-back" size={24} color={COLORS.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Analytics</Text>
+        <TouchableOpacity style={styles.downloadButton}>
+          <Ionicons name="download-outline" size={20} color={COLORS.textPrimary} />
+        </TouchableOpacity>
+      </View>
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Top App Bar */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Analytics</Text>
-          <TouchableOpacity style={styles.downloadButton}>
-            <Ionicons name="download-outline" size={20} color={COLORS.textPrimary} />
-          </TouchableOpacity>
-        </View>
 
         {/* Date Range Selector Chips */}
         <ScrollView
@@ -354,18 +358,18 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 8,
-    backgroundColor: COLORS.background,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '700',
     color: COLORS.textPrimary,
-    flex: 1,
   },
   downloadButton: {
     width: 40,
