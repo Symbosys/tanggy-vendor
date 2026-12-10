@@ -596,13 +596,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   innerUploadBtn: {
-    backgroundColor: '#DBEAFE', // Very light blue
+    backgroundColor: COLORS.primary,
     paddingVertical: 12,
     paddingHorizontal: 32,
     borderRadius: 8,
   },
   innerUploadBtnText: {
-    color: COLORS.primary,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 14,
   },
@@ -642,13 +642,13 @@ const styles = StyleSheet.create({
   },
   changeImageButton: {
     width: '100%',
-    backgroundColor: '#DBEAFE', // Light blue
+    backgroundColor: COLORS.primary,
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: 'center',
   },
   changeImageText: {
-    color: COLORS.primary,
+    color: COLORS.white,
     fontWeight: '700',
     fontSize: 16,
   },
@@ -672,7 +672,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#DBEAFE', // Light blue circle
+    backgroundColor: COLORS.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 16,

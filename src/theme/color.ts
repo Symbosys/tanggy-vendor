@@ -1,36 +1,36 @@
 export const COLORS = {
-  // Brand
-  primary: '#FF6503',        // Tanggy Orange - primary buttons, CTAs, active states
-  primaryDark: '#E85400',    // Darker orange - hover/pressed states
-  primaryLight: '#FFF0E6',   // Very light orange - selected backgrounds
+  // Brand - Tanggy Purple
+  primary: '#7304CC', // Primary purple - buttons, CTAs, active states
+  primaryDark: '#5200A3', // Dark purple - pressed states, emphasis
+  primaryLight: '#F3E8FF', // Light purple - selected backgrounds
 
   // Supporting colors
-  secondary: '#FFF7F2',      // Warm cream - cards/sections
-  accent: '#FFB066',         // Soft orange - subtle accents
-  highlight: '#FFE0CC',      // Peach - badges/highlights
+  secondary: '#FAF5FF', // Soft purple background
+  accent: '#FF6503', // Tanggy orange - highlights and accents
+  highlight: '#FFE0CC', // Peach - badges and highlights
 
   // Backgrounds
-  background: '#FAFAFA',     // Main application background
-  surface: '#FFFFFF',        // Cards, modals, panels
+  background: '#FAF8FC', // Main application background
+  surface: '#FFFFFF', // Cards, modals, panels
   white: '#FFFFFF',
 
   // Typography
-  textPrimary: '#222222',     // Main text
-  textSecondary: '#555555',   // Secondary text
-  muted: '#8A8A8A',          // Muted text/icons
-  border: '#EAEAEA',         // Borders/dividers
+  textPrimary: '#241532', // Main text
+  textSecondary: '#5F536B', // Secondary text
+  muted: '#968BA0', // Muted text/icons
+  border: '#E9DDF2', // Borders/dividers
 
   // Status
   warning: '#F59E0B',
   success: '#22A06B',
   error: '#DC3545',
-  danger: '#DC3545',         // Red for error messages
+  danger: '#DC3545',
   info: '#3B82F6',
 };
 
 export const FONTS = {
-  regular: "400",
-  medium: "500",
-  bold: "700",
-  extraBold: "800",
+  regular: '400',
+  medium: '500',
+  bold: '700',
+  extraBold: '800',
 };
