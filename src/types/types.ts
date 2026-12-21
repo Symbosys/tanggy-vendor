@@ -23,6 +23,8 @@ export type RootStackParamList = {
 
   BottomTab: undefined;
   MyProducts: undefined;
+  BrandProducts: undefined;
+  BrandProductForm: { product?: any } | undefined;
 
   OrderDetails: { orderId: number | string };
 

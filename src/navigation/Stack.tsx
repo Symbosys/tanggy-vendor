@@ -17,6 +17,8 @@ import PackingOrderConfirmedScreen from '../screen/packing/PackingOrderConfirm';
 import PackingOrderHistoryScreen from '../screen/packing/PackingOrderHistory';
 import InstallmentDetailsScreen from '../screen/packing/PackingOrderInstallment';
 import ProductsScreen from '../screen/products/MyProducts';
+import BrandProductsScreen from '../screen/brand/BrandProductsScreen';
+import BrandProductFormScreen from '../screen/brand/BrandProductFormScreen';
 import Splash from '../screen/splash/Splash';
 import AISupportAssistantScreen from '../screen/supprot/AiAssistant';
 import HelpSupportScreen from '../screen/supprot/HelpAndSupport';
@@ -88,6 +90,8 @@ export default function StackNavigation() {
         <Stack.Screen name="Notification" component={NotificationsScreen} />
 
         <Stack.Screen name="MyProducts" component={ProductsScreen} />
+        <Stack.Screen name="BrandProducts" component={BrandProductsScreen} />
+        <Stack.Screen name="BrandProductForm" component={BrandProductFormScreen} />
 
         <Stack.Screen name="OrderDetails" component={OrderDetailsScreen} />
 

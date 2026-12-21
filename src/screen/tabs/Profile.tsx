@@ -193,6 +193,19 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
     </View>
   );
 
+  const isBrandVendor = vendor?.vendorType === 'BRAND';
+  const operationsLinks: LinkItem[] = isBrandVendor
+    ? [
+        {
+          icon: 'restaurant-menu',
+          title: 'Brand Products',
+          route: 'BrandProducts',
+          subtext: 'Manage your brand menu & categories',
+        },
+        ...operations,
+      ]
+    : operations;
+
   return (
     // <SafeAreaView style={styles.container}>
     <ScrollView
@@ -267,7 +280,7 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
       {/* --- MENU SECTIONS --- */}
       <View style={styles.menuContainer}>
         {renderSection('BUSINESS DETAILS', restaurantInfo)}
-        {renderSection('OPERATIONS', operations)}
+        {renderSection('OPERATIONS', operationsLinks)}
         {renderSection('SUPPORT & LEGAL', support)}
 
         {/* --- LOGOUT --- */}

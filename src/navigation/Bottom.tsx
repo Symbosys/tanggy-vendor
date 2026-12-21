@@ -8,6 +8,8 @@ import Orders from '../screen/tabs/Orders';
 import Profile from '../screen/tabs/Profile';
 import Wallet from '../screen/tabs/Wallet';
 import VendorInventoryScreen from '../screen/verification/Inventory';
+import BrandProductsScreen from '../screen/brand/BrandProductsScreen';
+import { useVendorById } from '../hooks/useVendorQueries';
 import { COLORS } from '../theme/color';
 import { AppNavigation } from '../types/types';
 
@@ -22,6 +24,9 @@ export type RootTabParamList = {
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
 const BottomTab = ({ navigation }: AppNavigation) => {
+    const { data: vendor } = useVendorById();
+    const isBrandVendor = vendor?.vendorType === 'BRAND';
+
     return (
         // <WebSocketProvider>
             <Tab.Navigator
@@ -63,7 +68,7 @@ const BottomTab = ({ navigation }: AppNavigation) => {
                             style={[styles.tabLabel, { color }]}
                             numberOfLines={1}
                         >
-                            {route.name}
+                            {route.name === 'Inventory' && isBrandVendor ? 'Menu' : route.name}
                         </Text>
                     ),
                     tabBarActiveTintColor: COLORS.primary,
@@ -81,7 +86,10 @@ const BottomTab = ({ navigation }: AppNavigation) => {
                 {/* ✅ Added Wallet */}
                 <Tab.Screen name="Wallet" component={Wallet} />
 
-                <Tab.Screen name='Inventory' component={VendorInventoryScreen} />
+                <Tab.Screen
+                    name='Inventory'
+                    component={isBrandVendor ? BrandProductsScreen : VendorInventoryScreen}
+                />
                 <Tab.Screen name="Profile" component={Profile} />
             </Tab.Navigator>
         // </WebSocketProvider>

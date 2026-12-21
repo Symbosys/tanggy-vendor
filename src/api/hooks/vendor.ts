@@ -26,6 +26,15 @@ export type Vendor = {
   mobile: string;
   isActive: boolean;
   status: string;
+  vendorType?: "CLOUD" | "BRAND";
+  brandSlug?: string | null;
+  brandLogo?: any;
+  brandBanner?: any;
+  brandTagline?: string | null;
+  brandDescription?: string | null;
+  deliveryRadiusKm?: number;
+  minOrderAmount?: number | string;
+  avgPrepTimeMins?: number;
   rejectReason?: string | null;
   blockReason?: string | null;
   isApproved: boolean;
