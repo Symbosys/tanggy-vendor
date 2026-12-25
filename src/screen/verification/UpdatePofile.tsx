@@ -268,6 +268,24 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
   const [selectedVendorOwner, setSelectedVendorOwner] = useState<VendorOwnerItem | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [initialPlanId, setInitialPlanId] = useState<string | null>(null);
+  const [step, setStep] = useState<1 | 2>(1);
+
+  const selectedPlan = subscriptionPlans?.find(
+    (p: SubscriptionPlan) => String(p.id) === String(selectedPlanId),
+  );
+
+  const handleContinueToDetails = () => {
+    if (!selectedPlanId) {
+      showAlert(
+        'Select Subscription Plan',
+        'Please select a subscription plan to continue.',
+        'error',
+      );
+      return;
+    }
+    setStep(2);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  };
 
   // Vendor Owner Modal states
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
@@ -436,11 +454,94 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
         style={{ flex: 1 }}
       >
         <View style={styles.headerBar}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+          <TouchableOpacity
+            onPress={() => {
+              if (step === 2) {
+                setStep(1);
+                scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+              } else {
+                navigation.goBack();
+              }
+            }}
+            style={styles.backButton}
+          >
             <Icon name="arrow-back" size={24} color="#1F2937" />
           </TouchableOpacity>
-          <Text style={styles.headerBarTitle}>Edit Profile</Text>
+          <Text style={styles.headerBarTitle}>
+            {step === 1 ? 'Select Subscription Plan' : 'Edit Profile'}
+          </Text>
           <View style={{ width: 40 }} />
+        </View>
+
+        {/* 2-Step Indicator */}
+        <View style={styles.stepIndicatorContainer}>
+          <TouchableOpacity
+            style={styles.stepItem}
+            onPress={() => {
+              setStep(1);
+              scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+            }}
+            activeOpacity={0.8}
+          >
+            <View
+              style={[
+                styles.stepCircle,
+                step === 1 ? styles.stepCircleActive : styles.stepCircleCompleted,
+              ]}
+            >
+              {step === 2 ? (
+                <Icon name="check" size={14} color="#FFFFFF" />
+              ) : (
+                <Text style={styles.stepCircleTextActive}>1</Text>
+              )}
+            </View>
+            <Text
+              style={[
+                styles.stepLabel,
+                step === 1 && styles.stepLabelActive,
+              ]}
+            >
+              Subscription
+            </Text>
+          </TouchableOpacity>
+
+          <View
+            style={[
+              styles.stepLine,
+              step === 2 && styles.stepLineActive,
+            ]}
+          />
+
+          <TouchableOpacity
+            style={styles.stepItem}
+            onPress={handleContinueToDetails}
+            activeOpacity={0.8}
+          >
+            <View
+              style={[
+                styles.stepCircle,
+                step === 2 && styles.stepCircleActive,
+              ]}
+            >
+              <Text
+                style={
+                  step === 2
+                    ? styles.stepCircleTextActive
+                    : styles.stepCircleText
+                }
+              >
+                2
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.stepLabel,
+                step === 2 && styles.stepLabelActive,
+              ]}
+            >
+              Profile Details
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -475,6 +576,8 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
           }}
           scrollEventThrottle={16}
         >
+          {step === 2 && (
+          <>
           {/* PROFILE SETUP GUIDE WITH EMBEDDED VIDEO */}
           <View style={styles.guideCard}>
             <View style={styles.guideHeaderRow}>
@@ -666,6 +769,31 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
               formSectionYRef.current = e.nativeEvent.layout.y;
             }}
           >
+            {selectedPlan && (
+              <View style={styles.selectedPlanSummary}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.selectedPlanSummaryLabel}>
+                    Selected Plan
+                  </Text>
+                  <Text style={styles.selectedPlanSummaryName}>
+                    {selectedPlan.name} ({selectedPlan.type}
+                    {selectedPlan.vendorType ? ` • ${selectedPlan.vendorType}` : ''})
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    setStep(1);
+                    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+                  }}
+                  style={styles.changePlanBtn}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.changePlanBtnText}>
+                    {isLocked ? 'View' : 'Change'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
             <View
               style={styles.inputGroup}
               onLayout={e => {
@@ -735,6 +863,7 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
             </View>
 
             {/* BELONGS TO VENDOR OWNER SELECTOR */}
+            {/*
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Belongs to Vendor Owner</Text>
               <TouchableOpacity
@@ -782,8 +911,34 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                 )}
               </TouchableOpacity>
             </View>
+            */}
 
-            {/* SUBSCRIPTION PLAN SELECTION SECTION */}
+            {/* Save Changes Action Button */}
+            {!isLocked && (
+              <View style={styles.buttonContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    (!hasChanges || isUpdating) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleUpdate}
+                  disabled={!hasChanges || isUpdating}
+                  activeOpacity={0.8}
+                >
+                  {isUpdating ? (
+                    <ActivityIndicator color="#FFF" />
+                  ) : (
+                    <Text style={styles.buttonText}>Save Changes</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+          </>
+          )}
+
+          {step === 1 && (
+          <View style={styles.formContainer}>
             <View style={styles.subscriptionSection}>
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionTitleRow}>
@@ -875,6 +1030,39 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
                                 ]}
                               >
                                 {isMonthly ? 'MONTHLY PASS' : 'DAILY PASS'}
+                              </Text>
+                            </View>
+                            <View
+                              style={[
+                                styles.planTypeTag,
+                                {
+                                  backgroundColor:
+                                    plan.vendorType === 'BOTH'
+                                      ? '#FEF3C7'
+                                      : plan.vendorType === 'BRAND'
+                                      ? '#E0E7FF'
+                                      : '#E0F2FE',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.planTypeTagText,
+                                  {
+                                    color:
+                                      plan.vendorType === 'BOTH'
+                                        ? '#92400E'
+                                        : plan.vendorType === 'BRAND'
+                                        ? '#3730A3'
+                                        : '#0369A1',
+                                  },
+                                ]}
+                              >
+                                {plan.vendorType === 'BOTH'
+                                  ? 'PLATFORM + OWN'
+                                  : plan.vendorType === 'BRAND'
+                                  ? 'OWN BRAND'
+                                  : 'PLATFORM ONLY'}
                               </Text>
                             </View>
                             {isMonthly && (
@@ -980,27 +1168,24 @@ const UpdateProfile = ({ navigation }: AppNavigation) => {
               )}
             </View>
 
-            {/* Save Changes Action Button */}
-            {!isLocked && (
-              <View style={styles.buttonContainer}>
-                <TouchableOpacity
-                  style={[
-                    styles.button,
-                    (!hasChanges || isUpdating) && styles.buttonDisabled,
-                  ]}
-                  onPress={handleUpdate}
-                  disabled={!hasChanges || isUpdating}
-                  activeOpacity={0.8}
-                >
-                  {isUpdating ? (
-                    <ActivityIndicator color="#FFF" />
-                  ) : (
-                    <Text style={styles.buttonText}>Save Changes</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            )}
+            {/* Step 1 Continue Button */}
+            <View style={styles.buttonContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.button,
+                  !selectedPlanId && styles.buttonDisabled,
+                ]}
+                onPress={handleContinueToDetails}
+                disabled={!selectedPlanId}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.buttonText}>
+                  {isLocked ? 'View Profile Details' : 'Continue'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -1099,6 +1284,100 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
+  },
+  stepIndicatorContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  stepItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#E5E7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepCircleActive: {
+    backgroundColor: COLORS.primary,
+  },
+  stepCircleCompleted: {
+    backgroundColor: '#059669',
+  },
+  stepCircleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#6B7280',
+  },
+  stepCircleTextActive: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  stepLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  stepLabelActive: {
+    color: '#111827',
+    fontWeight: '700',
+  },
+  stepLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: '#E5E7EB',
+    marginHorizontal: 10,
+  },
+  stepLineActive: {
+    backgroundColor: '#059669',
+  },
+  selectedPlanSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  selectedPlanSummaryLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#6D28D9',
+    textTransform: 'uppercase',
+  },
+  selectedPlanSummaryName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginTop: 2,
+  },
+  changePlanBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  changePlanBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6D28D9',
   },
   headerBar: {
     flexDirection: 'row',

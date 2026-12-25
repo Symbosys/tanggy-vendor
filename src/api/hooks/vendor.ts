@@ -26,7 +26,7 @@ export type Vendor = {
   mobile: string;
   isActive: boolean;
   status: string;
-  vendorType?: "CLOUD" | "BRAND";
+  vendorType?: "CLOUD" | "BRAND" | "BOTH";
   brandSlug?: string | null;
   brandLogo?: any;
   brandBanner?: any;

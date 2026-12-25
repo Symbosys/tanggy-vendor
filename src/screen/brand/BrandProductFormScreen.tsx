@@ -143,9 +143,6 @@ export default function BrandProductFormScreen({ navigation, route }: AppNavigat
   const [marketPrice, setMarketPrice] = useState(
     existingProduct?.marketPrice != null ? String(parseToDecimal(existingProduct.marketPrice as any) || '') : ''
   );
-  const [vendorPrice, setVendorPrice] = useState(
-    existingProduct?.vendorPrice != null ? String(parseToDecimal(existingProduct.vendorPrice as any) || '') : ''
-  );
   const [weight, setWeight] = useState(existingProduct?.weight ?? '1 unit');
   const [pieces, setPieces] = useState(existingProduct?.pieces ?? '1 pc');
   const [modeId, setModeId] = useState(
@@ -270,7 +267,6 @@ export default function BrandProductFormScreen({ navigation, route }: AppNavigat
     if (description.trim()) formData.append('description', description.trim());
     formData.append('sellingPrice', String(Number(sellingPrice)));
     if (marketPrice.trim()) formData.append('marketPrice', String(Number(marketPrice)));
-    if (vendorPrice.trim()) formData.append('vendorPrice', String(Number(vendorPrice)));
     formData.append('weight', weight.trim() || '1 unit');
     formData.append('pieces', pieces.trim() || '1 pc');
     formData.append('modeId', selectedModeId);
@@ -418,16 +414,6 @@ export default function BrandProductFormScreen({ navigation, route }: AppNavigat
             />
           </View>
         </View>
-
-        <Text style={styles.label}>Vendor Price (₹, optional)</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Defaults to selling price"
-          placeholderTextColor={COLORS.muted}
-          keyboardType="decimal-pad"
-          value={vendorPrice}
-          onChangeText={setVendorPrice}
-        />
 
         <Text style={styles.label}>Mode *</Text>
         <View style={styles.chipsRow}>

@@ -49,6 +49,10 @@ const VendorInventoryScreen = () => {
 
   const { updateInventory, isUpdating } = useUpdateInventory();
   const { data: vendor } = useVendorById();
+  const currentVendorSub = (vendor as any)?.vendorSubscriptions?.[0];
+  const currentPlan = currentVendorSub?.subscription;
+  const planVendorType = currentPlan?.vendorType || vendor?.vendorType || 'CLOUD';
+  const planStatus = currentVendorSub?.status || (vendor?.isApproved ? 'ACTIVE' : 'PENDING');
 
   // Mode, Category, and Product Queries
   const { data: modesResponse, isLoading: isModesLoading } =
@@ -409,6 +413,75 @@ const VendorInventoryScreen = () => {
                   <Icon name="store-cog" size={27} color={COLORS.primary} />
                 </View>
               </View>
+
+              {/* Selected Subscription Plan Banner */}
+              {(currentPlan || vendor?.vendorType) && (
+                <View style={styles.subBanner}>
+                  <View style={styles.subBannerLeft}>
+                    <View style={styles.subBannerIcon}>
+                      <Icon name="crown-outline" size={18} color="#6D28D9" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.subBannerLabel}>
+                        Selected Subscription Plan
+                      </Text>
+                      <Text style={styles.subBannerName} numberOfLines={1}>
+                        {currentPlan
+                          ? `${currentPlan.name} • ${currentPlan.type}`
+                          : `${planVendorType} Plan`}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.subBannerBadges}>
+                    <View
+                      style={[
+                        styles.subTypeBadge,
+                        planVendorType === 'BOTH'
+                          ? { backgroundColor: '#FEF3C7' }
+                          : planVendorType === 'BRAND'
+                          ? { backgroundColor: '#E0E7FF' }
+                          : { backgroundColor: '#E0F2FE' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.subTypeBadgeText,
+                          planVendorType === 'BOTH'
+                            ? { color: '#92400E' }
+                            : planVendorType === 'BRAND'
+                            ? { color: '#3730A3' }
+                            : { color: '#0369A1' },
+                        ]}
+                      >
+                        {planVendorType === 'BOTH'
+                          ? 'BOTH'
+                          : planVendorType === 'BRAND'
+                          ? 'BRAND'
+                          : 'CLOUD'}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.subStatusBadge,
+                        planStatus === 'ACTIVE'
+                          ? { backgroundColor: '#D1FAE5' }
+                          : { backgroundColor: '#FEF3C7' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.subStatusBadgeText,
+                          planStatus === 'ACTIVE'
+                            ? { color: '#065F46' }
+                            : { color: '#92400E' },
+                        ]}
+                      >
+                        {planStatus}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
             </View>
 
             {/* Enhanced Mode Carousel */}
@@ -1311,6 +1384,69 @@ const styles = StyleSheet.create({
     bottom: 0,
     top: 300,
     backgroundColor: 'rgba(255, 255, 255, 0.45)',
+  },
+  subBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  subBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 10,
+  },
+  subBannerIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#EDE9FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subBannerLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#6D28D9',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  subBannerName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginTop: 1,
+  },
+  subBannerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  subTypeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  subTypeBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  subStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  subStatusBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
 });
 

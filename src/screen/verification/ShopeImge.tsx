@@ -16,7 +16,9 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import LinearGradient from 'react-native-linear-gradient';
 import Video, { VideoRef, ResizeMode, ViewType } from 'react-native-video';
-import { launchCamera } from 'react-native-image-picker';
+import { launchCamera, launchImageLibrary, Asset } from 'react-native-image-picker';
+import RNFS from 'react-native-fs';
+import ImageResizer from 'react-native-image-resizer';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -36,10 +38,104 @@ interface ShopImageUploadScreenProps {
   navigation: NavigationProp<RootStackParamList>;
 }
 
+const MAX_CATALOG_IMAGES = 5;
+const MAX_CATALOG_IMAGE_BYTES = 500 * 1024; // 500 KB
+
+interface CatalogImageItem {
+  uri: string;
+  public_id?: string;
+  isExisting?: boolean;
+  type?: string;
+  fileName?: string;
+  sizeBytes?: number;
+}
+
+async function getFileSizeBytes(uri: string, fallbackSize?: number): Promise<number> {
+  if (typeof fallbackSize === 'number' && fallbackSize > 0) {
+    return fallbackSize;
+  }
+  try {
+    const cleanPath = uri.startsWith('file://') ? uri.replace('file://', '') : uri;
+    const stat = await RNFS.stat(cleanPath);
+    return Number(stat.size) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function compressCatalogImageTo500KB(asset: Asset): Promise<CatalogImageItem | null> {
+  if (!asset.uri) return null;
+
+  const fileName = (asset.fileName || `catalog-${Date.now()}.jpg`).replace(
+    /\.(png|webp|heic|heif)$/i,
+    '.jpg',
+  );
+
+  const originalSize = await getFileSizeBytes(asset.uri, asset.fileSize);
+  if (originalSize > 0 && originalSize <= MAX_CATALOG_IMAGE_BYTES) {
+    return {
+      uri: asset.uri,
+      isExisting: false,
+      type: asset.type || 'image/jpeg',
+      fileName: asset.fileName || fileName,
+      sizeBytes: originalSize,
+    };
+  }
+
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: 1600, quality: 82 },
+    { maxDim: 1400, quality: 72 },
+    { maxDim: 1200, quality: 62 },
+    { maxDim: 1024, quality: 52 },
+    { maxDim: 900, quality: 42 },
+    { maxDim: 768, quality: 32 },
+  ];
+
+  let lastResult: { uri: string; name: string; size: number } | null = null;
+  for (const step of attempts) {
+    const resized = await ImageResizer.createResizedImage(
+      asset.uri,
+      step.maxDim,
+      step.maxDim,
+      'JPEG',
+      step.quality,
+      0,
+      undefined,
+      false,
+      { mode: 'contain', onlyScaleDown: true },
+    );
+    const size = await getFileSizeBytes(resized.uri, resized.size);
+    lastResult = { uri: resized.uri, name: resized.name || fileName, size };
+    if (size > 0 && size <= MAX_CATALOG_IMAGE_BYTES) {
+      return {
+        uri: resized.uri,
+        isExisting: false,
+        type: 'image/jpeg',
+        fileName: resized.name || fileName,
+        sizeBytes: size,
+      };
+    }
+  }
+
+  if (lastResult) {
+    return {
+      uri: lastResult.uri,
+      isExisting: false,
+      type: 'image/jpeg',
+      fileName: lastResult.name || fileName,
+      sizeBytes: lastResult.size,
+    };
+  }
+  return null;
+}
+
 const ShopImageUploadScreen: React.FC<ShopImageUploadScreenProps> = ({
   navigation,
 }) => {
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [catalogImages, setCatalogImages] = useState<CatalogImageItem[]>([]);
+  const [catalogChanged, setCatalogChanged] = useState<boolean>(false);
+  const [compressingCatalog, setCompressingCatalog] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
 
   // Video State for Shop Photo Guide
@@ -71,14 +167,155 @@ const ShopImageUploadScreen: React.FC<ShopImageUploadScreenProps> = ({
   const { data: vendor, refetch: refetchVendor } = useVendorById();
   const { mutateAsync } = useUpdateVendorMutation(vendorId!);
 
+  const effectiveVendorType =
+    (vendor as any)?.vendorSubscriptions?.[0]?.subscription?.vendorType ||
+    vendor?.vendorType ||
+    'CLOUD';
+  const isBrandOrBoth =
+    effectiveVendorType === 'BRAND' || effectiveVendorType === 'BOTH';
+
   useEffect(() => {
     if (vendor?.images?.url) {
       setImageUri(vendor.images.url);
     }
+    const existingCatalog = (vendor as any)?.catalogImages;
+    if (Array.isArray(existingCatalog)) {
+      setCatalogImages(
+        existingCatalog
+          .filter((img: any) => img && typeof img.url === 'string')
+          .slice(0, MAX_CATALOG_IMAGES)
+          .map((img: any) => ({
+            uri: img.url,
+            public_id: img.public_id,
+            isExisting: true,
+          })),
+      );
+      setCatalogChanged(false);
+    }
   }, [vendor]);
 
   const isImageFromApi = vendor?.images?.url === imageUri;
-  const isButtonDisabled = uploading || !imageUri;
+  const hasNewCatalogImages = catalogImages.some(img => !img.isExisting);
+  const isButtonDisabled =
+    uploading ||
+    compressingCatalog ||
+    !imageUri ||
+    (isBrandOrBoth && catalogImages.length === 0);
+
+  const handleAddCatalogFromGallery = async () => {
+    const remaining = MAX_CATALOG_IMAGES - catalogImages.length;
+    if (remaining <= 0) {
+      ToastAndroid.show(
+        `Maximum ${MAX_CATALOG_IMAGES} catalog images allowed`,
+        ToastAndroid.SHORT,
+      );
+      return;
+    }
+
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: remaining,
+        quality: 0.9,
+      });
+
+      if (result.didCancel || !result.assets?.length) return;
+      if (result.errorCode) {
+        ToastAndroid.show(
+          result.errorMessage || 'Error selecting catalog images',
+          ToastAndroid.SHORT,
+        );
+        return;
+      }
+
+      setCompressingCatalog(true);
+      const compressedList: CatalogImageItem[] = [];
+      for (const asset of result.assets.slice(0, remaining)) {
+        const compressed = await compressCatalogImageTo500KB(asset);
+        if (compressed) compressedList.push(compressed);
+      }
+
+      if (compressedList.length > 0) {
+        setCatalogImages(prev =>
+          [...prev, ...compressedList].slice(0, MAX_CATALOG_IMAGES),
+        );
+        setCatalogChanged(true);
+        ToastAndroid.show(
+          `${compressedList.length} catalog image(s) added`,
+          ToastAndroid.SHORT,
+        );
+      }
+    } catch (error) {
+      console.error(error);
+      ToastAndroid.show('Failed to process image(s)', ToastAndroid.SHORT);
+    } finally {
+      setCompressingCatalog(false);
+    }
+  };
+
+  const handleAddCatalogFromCamera = async () => {
+    const remaining = MAX_CATALOG_IMAGES - catalogImages.length;
+    if (remaining <= 0) {
+      ToastAndroid.show(
+        `Maximum ${MAX_CATALOG_IMAGES} catalog images allowed`,
+        ToastAndroid.SHORT,
+      );
+      return;
+    }
+
+    try {
+      const granted = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.CAMERA,
+        {
+          title: 'Camera Permission',
+          message:
+            'Tanggy App needs access to your camera to take catalog photos.',
+          buttonNeutral: 'Ask Me Later',
+          buttonNegative: 'Cancel',
+          buttonPositive: 'OK',
+        },
+      );
+
+      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+        ToastAndroid.show('Camera permission denied', ToastAndroid.SHORT);
+        return;
+      }
+
+      const result = await launchCamera({
+        mediaType: 'photo',
+        quality: 0.9,
+        includeBase64: false,
+      });
+
+      if (result.didCancel || !result.assets?.[0]) return;
+      if (result.errorCode) {
+        ToastAndroid.show(
+          result.errorMessage || 'Error capturing image',
+          ToastAndroid.SHORT,
+        );
+        return;
+      }
+
+      setCompressingCatalog(true);
+      const compressed = await compressCatalogImageTo500KB(result.assets[0]);
+      if (compressed) {
+        setCatalogImages(prev =>
+          [...prev, compressed].slice(0, MAX_CATALOG_IMAGES),
+        );
+        setCatalogChanged(true);
+      }
+    } catch (error) {
+      console.error(error);
+      ToastAndroid.show('Failed to process photo', ToastAndroid.SHORT);
+    } finally {
+      setCompressingCatalog(false);
+    }
+  };
+
+  const handleRemoveCatalogImage = (index: number) => {
+    setCatalogImages(prev => prev.filter((_, idx) => idx !== index));
+    setCatalogChanged(true);
+  };
 
   const handleSelectImage = async () => {
     try {
@@ -131,7 +368,15 @@ const ShopImageUploadScreen: React.FC<ShopImageUploadScreenProps> = ({
       return;
     }
 
-    if (isImageFromApi) {
+    if (isBrandOrBoth && catalogImages.length === 0) {
+      ToastAndroid.show(
+        'Please add at least 1 catalog image to continue',
+        ToastAndroid.SHORT,
+      );
+      return;
+    }
+
+    if (isImageFromApi && (!isBrandOrBoth || (!catalogChanged && !hasNewCatalogImages))) {
       if (vendor?.status === 'APPROVED') {
         navigation.goBack();
       } else {
@@ -143,11 +388,30 @@ const ShopImageUploadScreen: React.FC<ShopImageUploadScreenProps> = ({
     setUploading(true);
     try {
       const formData = new FormData();
-      formData.append('image', {
-        uri: imageUri,
-        type: 'image/jpeg',
-        name: 'shop-image.jpg',
-      } as any);
+      if (!isImageFromApi) {
+        formData.append('image', {
+          uri: imageUri,
+          type: 'image/jpeg',
+          name: 'shop-image.jpg',
+        } as any);
+      }
+
+      if (isBrandOrBoth && (catalogChanged || hasNewCatalogImages)) {
+        const keptExisting = catalogImages
+          .filter(img => img.isExisting)
+          .map(img => ({ public_id: img.public_id || '', url: img.uri }));
+        formData.append('existingCatalogImages', JSON.stringify(keptExisting));
+
+        catalogImages
+          .filter(img => !img.isExisting)
+          .forEach((img, idx) => {
+            formData.append('catalogImages', {
+              uri: img.uri,
+              type: img.type || 'image/jpeg',
+              name: img.fileName || `catalog-${Date.now()}-${idx}.jpg`,
+            } as any);
+          });
+      }
 
       if (vendor?.status !== 'APPROVED') {
         formData.append('status', 'PRODUCT_SELECTION_NOT_DONE');
@@ -495,6 +759,84 @@ const ShopImageUploadScreen: React.FC<ShopImageUploadScreenProps> = ({
             </View>
           </View>
         )}
+        {/* --- Catalog Images Section (BRAND & BOTH only, max 5, <=500KB) --- */}
+        {isBrandOrBoth && (
+          <View style={styles.catalogSection}>
+            <View style={styles.catalogHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.catalogTitle}>Catalog Images *</Text>
+                <Text style={styles.catalogSubtitle}>
+                  Required: upload 1–{MAX_CATALOG_IMAGES} photos (auto-compressed under 500 KB each)
+                </Text>
+              </View>
+              <View style={styles.catalogCountBadge}>
+                <Text style={styles.catalogCountText}>
+                  {catalogImages.length}/{MAX_CATALOG_IMAGES}
+                </Text>
+              </View>
+            </View>
+
+            {catalogImages.length > 0 && (
+              <View style={styles.catalogGrid}>
+                {catalogImages.map((item, index) => (
+                  <View key={`${item.uri}-${index}`} style={styles.catalogThumbWrap}>
+                    <Image
+                      source={{ uri: item.uri }}
+                      style={styles.catalogThumb}
+                      resizeMode="cover"
+                    />
+                    <TouchableOpacity
+                      style={styles.catalogRemoveBtn}
+                      onPress={() => handleRemoveCatalogImage(index)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    >
+                      <Text style={styles.catalogRemoveText}>✕</Text>
+                    </TouchableOpacity>
+                    {!item.isExisting && item.sizeBytes ? (
+                      <View style={styles.catalogSizeBadge}>
+                        <Text style={styles.catalogSizeText}>
+                          {Math.max(1, Math.round(item.sizeBytes / 1024))} KB
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {compressingCatalog ? (
+              <View style={styles.catalogCompressingBox}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.catalogCompressingText}>
+                  Compressing images under 500 KB...
+                </Text>
+              </View>
+            ) : catalogImages.length < MAX_CATALOG_IMAGES ? (
+              <View style={styles.catalogActionsRow}>
+                <TouchableOpacity
+                  style={styles.catalogActionBtn}
+                  onPress={handleAddCatalogFromGallery}
+                  activeOpacity={0.8}
+                >
+                  <Icon name="photo-library" size={18} color={COLORS.primary} />
+                  <Text style={styles.catalogActionText}>Add from Gallery</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.catalogActionBtn}
+                  onPress={handleAddCatalogFromCamera}
+                  activeOpacity={0.8}
+                >
+                  <Icon name="photo-camera" size={18} color={COLORS.primary} />
+                  <Text style={styles.catalogActionText}>Take Photo</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Text style={styles.catalogLimitReached}>
+                Maximum 5 catalog images selected. Remove one to add another.
+              </Text>
+            )}
+          </View>
+        )}
       </ScrollView>
 
       {/* --- Footer Action --- */}
@@ -546,6 +888,131 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 24,
     paddingBottom: 100,
+  },
+  catalogSection: {
+    marginTop: 24,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
+  },
+  catalogHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  catalogTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  catalogSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  catalogCountBadge: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  catalogCountText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  catalogGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 12,
+  },
+  catalogThumbWrap: {
+    width: 84,
+    height: 84,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#F1F5F9',
+    position: 'relative',
+  },
+  catalogThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  catalogRemoveBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catalogRemoveText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  catalogSizeBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  catalogSizeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  catalogCompressingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    backgroundColor: '#F5F3FF',
+    borderRadius: 10,
+  },
+  catalogCompressingText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  catalogActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  catalogActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    backgroundColor: '#F5F3FF',
+    borderRadius: 10,
+    paddingVertical: 11,
+  },
+  catalogActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  catalogLimitReached: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    paddingVertical: 6,
   },
 
   // Titles

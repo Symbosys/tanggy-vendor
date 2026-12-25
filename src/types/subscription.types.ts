@@ -1,4 +1,5 @@
 export type SubscriptionType = 'DAILY' | 'MONTHLY';
+export type VendorType = 'CLOUD' | 'BRAND' | 'BOTH';
 
 export type VendorSubscriptionStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
 
@@ -6,6 +7,7 @@ export interface SubscriptionPlan {
   id: string;
   name: string;
   type: SubscriptionType;
+  vendorType: VendorType;
   price: string | number;
   description?: string | null;
   isActive: boolean;

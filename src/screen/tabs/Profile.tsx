@@ -3,6 +3,7 @@ import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
   Image,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -104,9 +105,17 @@ const support: LinkItem[] = [
 
 const VendorProfileScreen = ({ navigation }: AppNavigation) => {
   const { logout } = useAuth();
-  const { data: vendor, isLoading } = useVendorById();
+  const { data: vendor, isLoading, isRefetching, refetch } = useVendorById();
   const { document, fetchDocument } = useVendorDocumentStore();
   const insets = useSafeAreaInsets();
+
+  const handleRefresh = async () => {
+    const res = await refetch();
+    const id = res.data?.id ?? vendor?.id;
+    if (id) {
+      await fetchDocument(id.toString());
+    }
+  };
 
   useEffect(() => {
     if (vendor?.id) {
@@ -193,8 +202,8 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
     </View>
   );
 
-  const isBrandVendor = vendor?.vendorType === 'BRAND';
-  const operationsLinks: LinkItem[] = isBrandVendor
+  const isBrandCapable = vendor?.vendorType === 'BRAND' || vendor?.vendorType === 'BOTH';
+  const operationsLinks: LinkItem[] = isBrandCapable
     ? [
         {
           icon: 'restaurant-menu',
@@ -211,8 +220,14 @@ const VendorProfileScreen = ({ navigation }: AppNavigation) => {
     <ScrollView
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
-      bounces={false}
-      overScrollMode="never"
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefetching}
+          onRefresh={handleRefresh}
+          colors={[COLORS.primary]}
+          tintColor={COLORS.primary}
+        />
+      }
     >
       {/* --- HEADER (Inside ScrollView now) --- */}
       <View style={[styles.headerBackground, { paddingTop: headerPaddingTop }]}>

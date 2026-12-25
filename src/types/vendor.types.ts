@@ -53,7 +53,7 @@ export interface Vendor {
     mobile?: string;
     fssaiLicenceNumber?: string | null;
   };
-  vendorType?: "CLOUD" | "BRAND";
+  vendorType?: "CLOUD" | "BRAND" | "BOTH";
   brandSlug?: string | null;
   brandLogo?: { public_id?: string; url: string } | null;
   brandBanner?: { public_id?: string; url: string } | null;

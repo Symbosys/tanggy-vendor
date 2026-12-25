@@ -9,6 +9,7 @@ import Profile from '../screen/tabs/Profile';
 import Wallet from '../screen/tabs/Wallet';
 import VendorInventoryScreen from '../screen/verification/Inventory';
 import BrandProductsScreen from '../screen/brand/BrandProductsScreen';
+import CatalogHubScreen from '../screen/brand/CatalogHubScreen';
 import { useVendorById } from '../hooks/useVendorQueries';
 import { COLORS } from '../theme/color';
 import { AppNavigation } from '../types/types';
@@ -25,7 +26,12 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 
 const BottomTab = ({ navigation }: AppNavigation) => {
     const { data: vendor } = useVendorById();
-    const isBrandVendor = vendor?.vendorType === 'BRAND';
+    const effectiveVendorType =
+        (vendor as any)?.vendorSubscriptions?.[0]?.subscription?.vendorType ||
+        vendor?.vendorType ||
+        'CLOUD';
+    const isBrandOnlyVendor = effectiveVendorType === 'BRAND';
+    const isBothVendor = effectiveVendorType === 'BOTH';
 
     return (
         // <WebSocketProvider>
@@ -68,7 +74,13 @@ const BottomTab = ({ navigation }: AppNavigation) => {
                             style={[styles.tabLabel, { color }]}
                             numberOfLines={1}
                         >
-                            {route.name === 'Inventory' && isBrandVendor ? 'Menu' : route.name}
+                            {route.name === 'Inventory'
+                                ? isBrandOnlyVendor
+                                    ? 'Menu'
+                                    : isBothVendor
+                                    ? 'Catalog'
+                                    : route.name
+                                : route.name}
                         </Text>
                     ),
                     tabBarActiveTintColor: COLORS.primary,
@@ -88,7 +100,13 @@ const BottomTab = ({ navigation }: AppNavigation) => {
 
                 <Tab.Screen
                     name='Inventory'
-                    component={isBrandVendor ? BrandProductsScreen : VendorInventoryScreen}
+                    component={
+                        isBrandOnlyVendor
+                            ? BrandProductsScreen
+                            : isBothVendor
+                            ? CatalogHubScreen
+                            : VendorInventoryScreen
+                    }
                 />
                 <Tab.Screen name="Profile" component={Profile} />
             </Tab.Navigator>

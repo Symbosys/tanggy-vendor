@@ -26,6 +26,7 @@ import ReportProblemScreen from '../screen/supprot/ReportIssue';
 import NotificationsScreen from '../screen/tabs/Notification';
 import DocumentVerification from '../screen/verification/Documents';
 import VendorInventoryScreen from '../screen/verification/Inventory';
+import ManageInventoryRouter from '../screen/verification/ManageInventoryRouter';
 import BankAccountScreen from '../screen/verification/BankAccount';
 import BankListScreen from '../screen/business_details/bank/BankList';
 import UpdateBankAccountScreen from '../screen/business_details/bank/UpdateBankAccount';
@@ -68,7 +69,7 @@ export default function StackNavigation() {
         <Stack.Screen name="SignatureUpload" component={SignatureUpload} />
         <Stack.Screen
           name="ProductSelection"
-          component={VendorInventoryScreen}
+          component={ManageInventoryRouter}
         />
         <Stack.Screen name="BankAccount" component={BankAccountScreen} />
 

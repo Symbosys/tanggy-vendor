@@ -331,6 +331,32 @@ const MyShopDetails = ({ navigation }: AppNavigation) => {
                             </View>
                         )}
                     </View>
+                    {/* 4. Catalog Images Card (BRAND & BOTH) */}
+                    {Array.isArray((vendor as any).catalogImages) &&
+                        (vendor as any).catalogImages.filter((img: any) => img?.url).length > 0 && (
+                            <View style={styles.card}>
+                                <View style={styles.catalogHeaderRow}>
+                                    <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+                                        CATALOG IMAGES
+                                    </Text>
+                                    <Text style={styles.catalogCountText}>
+                                        {(vendor as any).catalogImages.filter((img: any) => img?.url).length} / 5
+                                    </Text>
+                                </View>
+                                <View style={styles.catalogGrid}>
+                                    {(vendor as any).catalogImages
+                                        .filter((img: any) => img?.url)
+                                        .map((img: any, index: number) => (
+                                            <Image
+                                                key={`${img.public_id || img.url}-${index}`}
+                                                source={{ uri: img.url }}
+                                                style={styles.catalogImageItem}
+                                                resizeMode="cover"
+                                            />
+                                        ))}
+                                </View>
+                            </View>
+                        )}
                 </View>
             </ScrollView>
         </View>
@@ -776,6 +802,32 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: '#D1D5DB',
         letterSpacing: 1,
+    },
+    catalogHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 14,
+    },
+    catalogCountText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#6D28D9',
+        backgroundColor: '#F3E8FF',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 10,
+    },
+    catalogGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    catalogImageItem: {
+        width: 96,
+        height: 96,
+        borderRadius: 12,
+        backgroundColor: '#F1F5F9',
     },
 });
 

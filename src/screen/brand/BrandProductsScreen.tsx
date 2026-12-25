@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useRoute } from '@react-navigation/native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {
   BrandProduct,
@@ -25,8 +26,19 @@ import {
 import { COLORS } from '../../theme/color';
 import { AppNavigation } from '../../types/types';
 import { parseToDecimal } from '../../utils/utils';
+import { useVendorById } from '../../hooks/useVendorQueries';
 
 export default function BrandProductsScreen({ navigation }: AppNavigation) {
+  const route = useRoute();
+  const { data: vendor } = useVendorById();
+  const currentVendorSub = (vendor as any)?.vendorSubscriptions?.[0];
+  const currentPlan = currentVendorSub?.subscription;
+  const planVendorType = currentPlan?.vendorType || vendor?.vendorType || 'BRAND';
+  const isApproved = Boolean(vendor?.isApproved || vendor?.status === 'APPROVED');
+  const isOnboarding = Boolean(vendor && !isApproved);
+  const planStatus = currentVendorSub?.status || (isApproved ? 'ACTIVE' : 'PENDING');
+  const showBackButton = route.name !== 'Inventory' && navigation.canGoBack();
+
   const [search, setSearch] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
 
@@ -137,6 +149,16 @@ export default function BrandProductsScreen({ navigation }: AppNavigation) {
         <View pointerEvents="none" style={styles.headerPurpleGlow} />
         <View pointerEvents="none" style={styles.headerOrangeGlow} />
         <View style={styles.headerContent}>
+          {showBackButton && (
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => navigation.goBack()}
+              activeOpacity={0.75}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <MaterialIcons name="arrow-back" size={22} color="#32105F" />
+            </TouchableOpacity>
+          )}
           <View style={styles.headerTextContent}>
             <Text style={styles.headerSubtitle}>VENDOR PORTAL</Text>
             <Text style={styles.headerTitle}>
@@ -148,6 +170,59 @@ export default function BrandProductsScreen({ navigation }: AppNavigation) {
             <MaterialIcons name="restaurant-menu" size={26} color={COLORS.primary} />
           </View>
         </View>
+
+        {(currentPlan || vendor?.vendorType) && (
+          <View style={styles.subBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.subBannerLabel}>Selected Subscription Plan</Text>
+              <Text style={styles.subBannerName} numberOfLines={1}>
+                {currentPlan
+                  ? `${currentPlan.name} • ${currentPlan.type}`
+                  : `${planVendorType} Plan`}
+              </Text>
+            </View>
+            <View style={styles.subBannerBadges}>
+              <View
+                style={[
+                  styles.subTypeBadge,
+                  planVendorType === 'BOTH'
+                    ? { backgroundColor: '#FEF3C7' }
+                    : { backgroundColor: '#E0E7FF' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.subTypeBadgeText,
+                    planVendorType === 'BOTH'
+                      ? { color: '#92400E' }
+                      : { color: '#3730A3' },
+                  ]}
+                >
+                  {planVendorType === 'BOTH' ? 'BOTH' : 'BRAND'}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.subStatusBadge,
+                  planStatus === 'ACTIVE'
+                    ? { backgroundColor: '#D1FAE5' }
+                    : { backgroundColor: '#FEF3C7' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.subStatusBadgeText,
+                    planStatus === 'ACTIVE'
+                      ? { color: '#065F46' }
+                      : { color: '#92400E' },
+                  ]}
+                >
+                  {planStatus}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
 
       <View style={styles.searchWrap}>
@@ -215,11 +290,41 @@ export default function BrandProductsScreen({ navigation }: AppNavigation) {
       )}
 
       <TouchableOpacity
-        style={styles.fab}
+        style={[
+          styles.fab,
+          isOnboarding && styles.fabWithFooter,
+        ]}
         onPress={() => navigation.navigate('BrandProductForm')}
       >
         <MaterialIcons name="add" size={28} color={COLORS.white} />
       </TouchableOpacity>
+
+      {isOnboarding && (
+        <View style={styles.onboardingFooter}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.footerCountText}>
+              {products.length} {products.length === 1 ? 'product' : 'products'} added
+            </Text>
+            <Text style={styles.footerHintText}>
+              {products.length > 0
+                ? 'Ready to proceed to Bank Account'
+                : 'Add at least 1 product to continue'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[
+              styles.continueBtn,
+              products.length === 0 && styles.continueBtnDisabled,
+            ]}
+            disabled={products.length === 0}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('BankAccount')}
+          >
+            <Text style={styles.continueBtnText}>Continue</Text>
+            <MaterialIcons name="arrow-forward" size={18} color={COLORS.white} />
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
@@ -263,6 +368,21 @@ const styles = StyleSheet.create({
   },
   headerTextContent: {
     flex: 1,
+  },
+  backButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#F0E6FF',
+    shadowColor: '#3B126E',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
   headerSubtitle: {
     fontSize: 12,
@@ -379,5 +499,104 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
+  },
+  subBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  subBannerLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#6D28D9',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  subBannerName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginTop: 1,
+  },
+  subBannerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  subTypeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  subTypeBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  subStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  subStatusBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  fabWithFooter: {
+    bottom: 96,
+  },
+  onboardingFooter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+  },
+  footerCountText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  footerHintText: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  continueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 10,
+    gap: 6,
+  },
+  continueBtnDisabled: {
+    backgroundColor: '#D1D5DB',
+  },
+  continueBtnText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '700',
   },
 });
